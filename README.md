@@ -11,4 +11,10 @@ npm run dev
 
 Run `npm run build` for a production build. Run `npm run typecheck` after building to check TypeScript.
 
-Sample records are in `app/shipments.ts`. This version displays sample data and has no backend connection.
+Sample records are in `app/shipments.ts`. The dashboard displays sample data.
+
+## Supabase connection
+
+Set the project URL and publishable key in Vercel or copy `.env.example` to `.env.local` for local development.
+
+`GET /api/health/supabase` checks whether the configured Supabase Auth API responds. It returns only a connection status.
