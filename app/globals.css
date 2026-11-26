@@ -112,3 +112,71 @@ dialog[open] { animation: reveal-details 170ms ease-out; }
   .brand { gap: 8px; font-size: 1rem; }
   .demo-label { white-space: nowrap; }
 }
+
+.arrival { display: grid; gap: 3px; justify-items: start; }
+.arrival-caption { color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
+.arrival-button {
+  min-height: 44px; display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 8px; margin-inline-start: -8px; color: var(--accent);
+  background: transparent; border: 1px solid transparent; border-radius: 8px;
+  font-size: .94rem; font-weight: 700; text-align: start;
+}
+.arrival-button:hover { background: #eaf5f2; border-color: var(--line); }
+.arrival-button svg { flex-shrink: 0; }
+.shipment-card .arrival { justify-items: end; }
+.shipment-card .arrival-button { margin-inline: 0 -8px; text-align: end; }
+.arrival-form { display: grid; gap: 14px; margin-block-start: 18px; }
+.arrival-form label { display: grid; gap: 6px; font-size: .95rem; font-weight: 700; min-width: 0; }
+.arrival-form input {
+  width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px;
+  border: 1px solid #bfcdd7; border-radius: 8px; background: white; color: var(--ink);
+}
+.arrival-actions { display: flex; justify-content: end; gap: 8px; }
+.arrival-error { margin: 0; color: #a62020; }
+.detail-button.save-eta { background: var(--accent); border-color: var(--accent); color: white; }
+.detail-button.save-eta:hover { background: #075b51; }
+
+.planner-dialog { width: min(760px, calc(100% - 24px)); }
+.detail-button.planner-launch,
+.detail-button.planner-edit {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+}
+.planner-launch { margin-block-start: 12px; }
+.planner-intro {
+  display: flex; align-items: center; gap: 8px; margin-block: 14px 18px;
+  color: var(--muted); font-size: .95rem;
+}
+.planner-inputs, .planner-results, .planner-day-edit {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+}
+.planner-inputs label, .planner-day-edit label {
+  display: grid; align-content: start; gap: 6px; font-size: .94rem; font-weight: 700; min-width: 0;
+}
+.planner-inputs input:not([type="checkbox"]), .planner-day-edit input {
+  width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px;
+  border: 1px solid #bfcdd7; border-radius: 8px; background: white; color: var(--ink);
+}
+.planner-inputs .planner-checkbox { display: flex; align-items: center; min-height: 44px; gap: 8px; }
+.planner-checkbox input { width: 18px; height: 18px; accent-color: var(--accent); }
+.planner-results { margin-block: 18px 12px; }
+.planner-results > div {
+  padding: 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: #f4f7fa; display: grid; gap: 7px;
+}
+.planner-results span, .planner-note, .planner-day-top span, .planner-day-bottom { color: var(--muted); font-size: .91rem; }
+.planner-note { line-height: 1.45; margin-block: 10px; }
+.planner-days { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.planner-day { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.planner-day-top, .planner-day-bottom {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.planner-day-top span { display: block; margin-block-start: 4px; }
+.planner-day-bottom { margin-block-start: 8px; }
+.planner-fee { color: #8b410b; }
+.planner-day-edit { padding-block-start: 12px; margin-block-start: 12px; border-block-start: 1px solid var(--line); }
+.planner-buttons { display: flex; gap: 8px; justify-content: flex-end; grid-column: 1 / -1; }
+@media (max-width: 32rem) {
+  .planner-dialog { padding: 14px; }
+  .planner-inputs, .planner-results, .planner-day-edit { gap: 8px; }
+  .planner-results > div, .planner-day { padding: 9px; }
+}
