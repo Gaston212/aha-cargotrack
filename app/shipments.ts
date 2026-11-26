@@ -30,6 +30,7 @@ export const shipmentModes = ["Container", "RORO", "LCL"] as const;
 
 export type Shipment = ArrivalPlan & {
   reference: string;
+  draftReference?: string;
   cargo: string;
   brand?: string;
   model?: string;
@@ -66,6 +67,7 @@ export function shipmentContainerCount(shipment: Pick<Shipment, "freightUnits" |
 }
 
 export function shipmentTitle(shipment: Shipment) {
+  if (shipment.draftReference && !shipment.brand && !shipment.model && !shipment.cargoQuantity) return shipment.draftReference;
   const brand = shipment.brand?.trim();
   const model = shipment.model?.trim();
   const quantity = shipment.cargoQuantity;

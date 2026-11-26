@@ -222,3 +222,15 @@ dialog[open] { animation: reveal-details 170ms ease-out; }
 }
 .shipment-title-button:hover { text-decoration: underline; }
 .detail-head h2 { overflow-wrap: anywhere; }
+
+.workspace-auth { max-width: 440px; margin-inline: auto; padding: 24px; }
+.workspace-account { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.workspace-new-draft {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: end;
+  border-block-start: 1px solid var(--line); padding: 14px 20px;
+}
+.workspace-new-draft label { display: grid; gap: 6px; flex: 1; min-width: min(100%, 14rem); }
+.workspace-new-draft input {
+  width: 100%; min-height: 44px; padding-inline: 10px; border: 1px solid var(--line); border-radius: 8px;
+}
+.workspace-dialog-content { padding: 0; margin: 0; border: 0; min-inline-size: 0; }

@@ -59,13 +59,19 @@ export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
     const origin = read("origin");
     const destination = read("destination");
     const carrier = read("carrier");
-    if (!origin || !destination || !carrier) {
+    const draftReference = shipment.draftReference === undefined ? undefined : read("draftReference");
+    if (draftReference === "") {
+      setError("Enter a draft reference before saving.");
+      return;
+    }
+    if (!draftReference && (!origin || !destination || !carrier)) {
       setError("Enter the ports and carrier.");
       return;
     }
 
     onSave({
       ...shipment, ...arrival, ...estimate,
+      draftReference,
       origin, destination, carrier, destinationCountry, state, arrivedOn, dischargedOn,
       brand: read("brand"), model: read("model"),
       clearance: savedClearance,
@@ -77,6 +83,9 @@ export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
   return (
     <form className="arrival-form" onSubmit={save}>
       <ShipmentArrivalFields shipment={{ ...shipment, destinationCountry }} />
+      {shipment.draftReference !== undefined && (
+        <label>Draft reference<input name="draftReference" defaultValue={shipment.draftReference} maxLength={150} required /></label>
+      )}
       <label>Shipment status
         <select value={state} onChange={(event) => {
           const next = event.target.value as Shipment["state"];
@@ -135,13 +144,13 @@ export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
         <input type="number" min="1" step="1" value={cargoQuantity}
           onChange={(event) => setEstimateField("cargoQuantity", event.target.value)} />
       </label>
-      <label>Origin port<input name="origin" defaultValue={shipment.origin} required /></label>
-      <label>Destination port<input name="destination" defaultValue={shipment.destination} required /></label>
+      <label>Origin port<input name="origin" defaultValue={shipment.origin} required={!shipment.draftReference} /></label>
+      <label>Destination port<input name="destination" defaultValue={shipment.destination} required={!shipment.draftReference} /></label>
       <label>Destination country code
         <input value={destinationCountry} required pattern="[A-Z]{2}" maxLength={2} placeholder="QA"
           onChange={(event) => setDestinationCountry(event.target.value.toUpperCase())} />
       </label>
-      <label>Carrier<input name="carrier" defaultValue={shipment.carrier} required /></label>
+      <label>Carrier<input name="carrier" defaultValue={shipment.carrier} required={!shipment.draftReference} /></label>
       <div className="planner-inputs">
         <label>20 ft containers<input type="number" min="0" step="1" value={twenty}
           onChange={(event) => setEstimateField("twenty", event.target.value)} /></label>

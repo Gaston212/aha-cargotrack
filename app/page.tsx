@@ -1,5 +1,5 @@
-import { ShipmentBoard } from "./shipment-board";
+import { ShipmentWorkspace } from "./shipment-workspace";
 
 export default function Page() {
-  return <ShipmentBoard />;
+  return <ShipmentWorkspace />;
 }

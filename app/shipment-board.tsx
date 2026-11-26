@@ -18,7 +18,16 @@ const shipmentStorageKey = "aha-cargotrack-demo-arrivals";
 const dialogTitles = { details: "", eta: "Edit ETA", planner: "Inspection Planner", edit: "Edit Shipment", record: "Record Arrival", documents: "Edit Documents" };
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
-export function ShipmentBoard() {
+type DatabaseWorkspace = {
+  shipments: Shipment[];
+  canEdit: boolean;
+  signOut: () => Promise<void>;
+  actionError: string;
+  save: (shipment: Shipment) => Promise<void>;
+  create: (draftReference: string) => Promise<Shipment>;
+};
+
+export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
   const [query, setQuery] = useState("");
   const [selectedState, setSelectedState] = useState<Shipment["state"] | "all">("all");
   const [selectedShipment, setSelectedShipment] = useState<Shipment | null>(null);
@@ -27,9 +36,15 @@ export function ShipmentBoard() {
   const [selectedStop, setSelectedStop] = useState<ArrivalStop>("destination");
   const [today, setToday] = useState("");
   const [reviewMessage, setReviewMessage] = useState("");
+  const [writeError, setWriteError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const canEdit = database?.canEdit ?? true;
+  const isDemo = !database;
 
   useEffect(() => {
+    if (!isDemo) return;
     try {
       const saved = localStorage.getItem(shipmentStorageKey);
       const plans = saved ? JSON.parse(saved) : null;
@@ -37,7 +52,7 @@ export function ShipmentBoard() {
     } catch {
       // The demo still works when browser storage is unavailable.
     }
-  }, []);
+  }, [isDemo]);
 
   useEffect(() => {
     const refreshDate = () => setToday(qatarCalendarDay());
@@ -50,7 +65,7 @@ export function ShipmentBoard() {
     };
   }, []);
 
-  const shipments = demoShipments.map((shipment) => ({
+  const shipments = database?.shipments ?? demoShipments.map((shipment) => ({
     ...shipment,
     ...shipmentChanges[shipment.reference],
   }));
@@ -58,7 +73,7 @@ export function ShipmentBoard() {
   const needle = query.trim().toLowerCase();
   const visibleShipments = shipments.filter((shipment) => {
     const matchesState = selectedState === "all" || shipment.state === selectedState;
-    const searchableValues = [shipment.reference, shipmentTitle(shipment), shipment.cargo, shipment.origin, shipment.destination, shipment.carrier, shipment.connection?.port || ""];
+    const searchableValues = [shipment.reference, shipment.draftReference ?? "", shipmentTitle(shipment), shipment.cargo, shipment.origin, shipment.destination, shipment.carrier, shipment.connection?.port || ""];
     return matchesState && searchableValues.some((value) => value.toLowerCase().includes(needle));
   });
 
@@ -69,12 +84,15 @@ export function ShipmentBoard() {
   }, [selectedShipment]);
 
   function openShipment(shipment: Shipment, page: keyof typeof dialogTitles = "details") {
+    if (savingRef.current) return;
+    setWriteError("");
     setSelectedStop("destination");
     setDialogPage(page);
     setSelectedShipment(shipment);
   }
 
-  function persistShipment(shipment: Shipment, changes: Partial<Shipment>) {
+  async function persistShipment(shipment: Shipment, changes: Partial<Shipment>) {
+    if (!canEdit || savingRef.current) return false;
     const reference = shipment.reference;
     const updatedShipment = { ...shipment, ...changes };
     const etaReminders = { ...updatedShipment.etaReminders };
@@ -85,6 +103,11 @@ export function ShipmentBoard() {
         delete etaReminders[stop];
       }
     }
+    if (database) {
+      return runWrite(async () => {
+        await database.save({ ...updatedShipment, etaReminders });
+      });
+    }
     const next = { ...shipmentChanges, [reference]: { ...shipmentChanges[reference], ...changes, etaReminders } };
     setShipmentChanges(next);
     try {
@@ -92,21 +115,40 @@ export function ShipmentBoard() {
     } catch {
       // Keep the update for the current session.
     }
+    return true;
   }
 
-  function saveShipment(changes: Partial<Shipment>) {
+  async function runWrite(write: () => Promise<void>) {
+    if (savingRef.current) return false;
+    savingRef.current = true;
+    setSaving(true);
+    setWriteError("");
+    try {
+      await write();
+      return true;
+    } catch (error) {
+      setWriteError(error instanceof Error ? error.message : "Could not save changes. Try again.");
+      return false;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function saveShipment(changes: Partial<Shipment>) {
     if (!selectedShipment) return;
-    persistShipment(selectedShipment, changes);
-    dialogRef.current?.close();
+    if (await persistShipment(selectedShipment, changes)) dialogRef.current?.close();
   }
 
-  function reviewArrival(shipment: Shipment, stop: ArrivalStop, action: "update" | "record" | "remind") {
+  async function reviewArrival(shipment: Shipment, stop: ArrivalStop, action: "update" | "record" | "remind") {
+    if (!canEdit || savingRef.current) return;
+    setWriteError("");
     setReviewMessage("");
     if (action === "remind") {
       const details = arrivalStopDetails(shipment, stop);
       if (!details) return;
       const remindOn = nextCalendarDay(qatarCalendarDay());
-      persistShipment(shipment, { etaReminders: { ...shipment.etaReminders, [stop]: { eta: details.eta, port: details.port, remindOn } } });
+      if (!await persistShipment(shipment, { etaReminders: { ...shipment.etaReminders, [stop]: { eta: details.eta, port: details.port, remindOn } } })) return;
       setReviewMessage(`${shipmentTitle(shipment)} · ${details.port} reminder set for ${formatShipmentDate(remindOn)}.`);
       return;
     }
@@ -126,11 +168,16 @@ export function ShipmentBoard() {
             <span className="brand-icon"><Anchor size={22} aria-hidden="true" /></span>
             <span>AHA CargoTrack</span>
           </div>
-          <span className="demo-label">Demo data</span>
+          {database ? <div className="workspace-account">
+            <span className="demo-label">{canEdit ? "Admin" : "User"}</span>
+            <button className="detail-button" type="button" onClick={() => void database.signOut()}>Sign out</button>
+          </div> : <span className="demo-label">Demo data</span>}
         </div>
       </header>
       <main className="frame workspace">
         <h1>Shipment Dashboard</h1>
+        {database?.actionError && <p role="alert">{database.actionError}</p>}
+        {!selectedShipment && writeError && <p className="arrival-error" role="alert">{writeError}</p>}
         <div className="summary" aria-label="Shipment status summary">
           {states.map((state) => {
             const Icon = stateIcons[state];
@@ -145,17 +192,17 @@ export function ShipmentBoard() {
             );
           })}
         </div>
-        {today && <NeedsAttention shipments={shipments} today={today} message={reviewMessage} onAction={reviewArrival}
+        {today && <NeedsAttention shipments={shipments} today={today} message={reviewMessage} onAction={reviewArrival} canEdit={canEdit}
           onViewDetails={openShipment} onEditDocuments={(shipment) => openShipment(shipment, "documents")}
-          onReceiveDocuments={(shipment) => {
-            persistShipment(shipment, { originalDocumentsReceived: true });
+          onReceiveDocuments={async (shipment) => {
+            if (!await persistShipment(shipment, { originalDocumentsReceived: true })) return;
             setReviewMessage(`${shipmentTitle(shipment)} · Original documents marked as received.`);
           }} />}
         <section className="manifest" aria-labelledby="manifest-title">
           <div className="manifest-head">
             <div>
               <h2 id="manifest-title">Shipment Register</h2>
-              <p aria-live="polite">{visibleShipments.length} of {demoShipments.length} shipments</p>
+              <p aria-live="polite">{visibleShipments.length} of {shipments.length} shipments</p>
             </div>
             <div className="filters">
               <label className="search">
@@ -173,6 +220,27 @@ export function ShipmentBoard() {
               </div>
             </div>
           </div>
+          {database && canEdit && <form className="workspace-new-draft" onSubmit={async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const draftReference = String(new FormData(form).get("draftReference") ?? "").trim();
+            if (!draftReference) {
+              setWriteError("Enter a draft reference before saving.");
+              return;
+            }
+            await runWrite(async () => {
+              const draft = await database.create(draftReference);
+              form.reset();
+              setDialogPage("details");
+              setSelectedStop("destination");
+              setSelectedShipment(draft);
+            });
+          }}>
+            <label>New shipment draft
+              <input name="draftReference" placeholder="Draft reference" required maxLength={150} />
+            </label>
+            <button className="detail-button save-eta" type="submit" disabled={saving}>Save Draft</button>
+          </form>}
           <div className="desktop-register">
             <table aria-labelledby="manifest-title">
               <thead><tr>
@@ -184,7 +252,7 @@ export function ShipmentBoard() {
                   <th scope="row"><button type="button" className="shipment-title-button" onClick={() => openShipment(shipment)}>{shipmentTitle(shipment)}</button><span className="cargo">{shipment.cargo}</span></th>
                   <td>{shipment.origin}<span className="route-separator"> / </span>{shipment.destination}</td>
                   <td><bdi>{shipment.carrier}</bdi></td>
-                  <td><ShipmentArrival shipment={shipment} onEdit={() => openShipment(shipment, "eta")} /></td>
+                  <td><ShipmentArrival shipment={shipment} onEdit={canEdit ? () => openShipment(shipment, "eta") : undefined} /></td>
                   <td><span className={`status ${shipment.state}`}>{shipmentStates[shipment.state]}</span></td>
                   <td><button type="button" className="detail-button" aria-label={`View details for ${shipmentTitle(shipment)}`}
                     onClick={() => openShipment(shipment)}>View details</button></td>
@@ -210,7 +278,7 @@ export function ShipmentBoard() {
                     <dl>
                       <div><dt>Route</dt><dd>{shipment.origin} / {shipment.destination}</dd></div>
                       <div><dt>Carrier</dt><dd>{shipment.carrier}</dd></div>
-                      <div><dt>Arrival</dt><dd><ShipmentArrival shipment={shipment} onEdit={() => openShipment(shipment, "eta")} /></dd></div>
+                      <div><dt>Arrival</dt><dd><ShipmentArrival shipment={shipment} onEdit={canEdit ? () => openShipment(shipment, "eta") : undefined} /></dd></div>
                     </dl>
                     <button type="button" className="detail-button" aria-label={`View details for ${shipmentTitle(shipment)}`}
                       onClick={() => openShipment(shipment)}>View details</button>
@@ -222,13 +290,17 @@ export function ShipmentBoard() {
         </section>
       </main>
       <dialog ref={dialogRef} className={dialogPage === "planner" ? "planner-dialog" : undefined}
-        aria-labelledby="detail-title" onClose={() => setSelectedShipment(null)}>
+        aria-labelledby="detail-title" onCancel={(event) => { if (savingRef.current) event.preventDefault(); }}
+        onClose={() => { setSelectedShipment(null); setWriteError(""); }}>
         {selectedShipment && <>
           <div className="detail-head">
             <h2 id="detail-title">{dialogTitle && `${dialogTitle} · `}{shipmentTitle(selectedShipment)}</h2>
-            <button type="button" className="icon-button" aria-label="Close details"
+            <button type="button" className="icon-button" aria-label="Close details" disabled={saving}
               onClick={() => dialogRef.current?.close()}><X size={22} aria-hidden="true" /></button>
           </div>
+          {writeError && <p className="arrival-error" role="alert">{writeError}</p>}
+          {saving && <p role="status">Saving…</p>}
+          <fieldset className="workspace-dialog-content" disabled={saving}>
           {dialogPage === "eta" && (
             <ShipmentArrivalForm shipment={selectedShipment} focusStop={selectedStop} onSave={saveShipment}
               onCancel={() => dialogRef.current?.close()} />
@@ -263,7 +335,8 @@ export function ShipmentBoard() {
           {dialogPage === "details" && (
             <>
               <dl>
-                <div><dt>Arrival</dt><dd><ShipmentArrival shipment={selectedShipment} onEdit={() => setDialogPage("eta")} /></dd></div>
+                <div><dt>Arrival</dt><dd><ShipmentArrival shipment={selectedShipment} onEdit={canEdit ? () => setDialogPage("eta") : undefined} /></dd></div>
+                {selectedShipment.draftReference && <div><dt>Draft reference</dt><dd>{selectedShipment.draftReference}</dd></div>}
                 <div><dt>Cargo</dt><dd>{selectedShipment.cargo}</dd></div>
                 {selectedShipment.brand && <div><dt>Brand</dt><dd>{selectedShipment.brand}</dd></div>}
                 {selectedShipment.model && <div><dt>Model</dt><dd>{selectedShipment.model}</dd></div>}
@@ -300,7 +373,7 @@ export function ShipmentBoard() {
               </dl>
               {selectedShipment.invoiceAmountUsd != null && <EstimatedFundSummary inputs={selectedShipment} />}
               <div className="shipment-actions">
-                <button type="button" className="detail-button save-eta" onClick={() => setDialogPage("edit")}>Edit Shipment</button>
+                {canEdit && <button type="button" className="detail-button save-eta" onClick={() => setDialogPage("edit")}>Edit Shipment</button>}
                 {!isDelivered(selectedShipment.state) &&
                   selectedShipment.destinationCountry === "QA" && selectedShipment.destination.trim().toLowerCase() === "hamad port" && (
                     <button type="button" className="detail-button planner-launch" onClick={() => setDialogPage("planner")}>
@@ -310,6 +383,7 @@ export function ShipmentBoard() {
               </div>
             </>
           )}
+          </fieldset>
         </>}
       </dialog>
     </>

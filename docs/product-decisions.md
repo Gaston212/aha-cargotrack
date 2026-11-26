@@ -25,12 +25,14 @@ The current dashboard uses demo shipments and saves edits in the browser. The pr
 
 ## ETA, clearance and closure
 
-- For Qatar-bound shipments, use **Qatar ETA** as the primary ETA. Keep intermediate port dates separate and show **Qatar ETA pending** until a date is entered. Use the destination ETA for other shipments.
+- Save one route choice per shipment: **Hamad Port** or **Via Oman by Road to Warehouse**. The latter is an informational route option used mainly for TATA RORO and other applicable RORO shipments. Both routes end in Qatar.
+- Apply the Hamad Port inspection planner and storage rule to shipments discharged at Hamad Port.
+- Qatar is the final destination country for all shipments. Use **Qatar ETA** as the primary ETA and show **Qatar ETA pending** until it is entered. Keep the ETA and actual arrival of any intermediate port separate from the Qatar arrival.
 - Display dates in English as `Thursday -26/11/2026`. Put ETA first in **Edit Shipment** and provide a direct ETA editor.
 - Use **ETA Today** and **ETA Passed · Review Needed** when an applicable arrival remains unrecorded. Calculate tomorrow for reminders in the Qatar calendar. Show reminders inside the dashboard. Record actual intermediate arrival independently of final arrival.
 - Operational movement follows **In Transit**, **Arrived at Port** (including waiting for berth), **Berthed**, and **Discharged at Port**. Record milestones when they occur. Passing an ETA triggers review.
 - After discharge, expose **Pending Clearance**, **In Clearance**, and **Cleared**. A shipment can be **Cleared** before delivery. A **Delivered** shipment can still be open. **Closed** is a manual marker that the shipment is delivered and cleared and its expenses were sent outside the application. Editing remains available after closure. Stop active storage planning at delivery.
-- Track **Original Documents** and **CAN** as received or not received. CAN can be recorded early and is marked received when clearance starts. Show missing original documents in orange within 14 days of destination ETA and in red within 7 days. Use Qatar ETA for Qatar-bound shipments. Review alert animation with the visual design.
+- Track **Original Documents** and **CAN** as received or not received. CAN can be recorded early and is marked received when clearance starts. Show missing original documents in orange within 14 days of destination ETA and in red within 7 days. Base these alerts on Qatar ETA. Review alert animation with the visual design.
 
 ## Hamad Port inspection and fund estimates
 
@@ -44,8 +46,27 @@ The current dashboard uses demo shipments and saves edits in the browser. The pr
 - **Track Shipment** opens the recorded shipping line's tracking page and copies the B/L number. The user pastes the value on that site. Keep **Copy B/L** independently available. Offer container numbers for copying when known, and **Track Vessel** by IMO where available. ETA changes enter through the shipment editor.
 - **Cheque Tracking** follows the legacy workflow as implemented in AHA ShipTrack, including cheque entry and scanning, shipping-line association, expiry status, editing, replacement and prior-cheque history. Preserve the legacy six-month expiry calculation and its less-than-30-day warning rule when porting this workflow.
 
+## Analytics
+
+- Provide calendar pickers for both report dates. A blank start resolves to 1 January of the current year in Qatar. A blank end resolves to the latest known Qatar ETA among saved In Transit shipments. Retain any date the user selects. Validate that the resolved end date is on or after the resolved start date and show both effective dates before export.
+- If there is no saved In Transit shipment with a Qatar ETA, suggest today's date in Qatar as the default end. Intermediate port dates remain part of the route details.
+- Group shipments in monthly reports by actual discharge date. A shipment appears in the month in which it was discharged. Shipments awaiting discharge are excluded from actual-discharge totals.
+
+- In vehicle analytics, group quantities by brand and show a breakdown by model within each brand. Sum the quantities recorded on vehicle model lines, including when a shipment carries multiple models. Report spare parts package counts separately from vehicle counts.
+
+- In the website, selecting a brand or model quantity opens the contributing shipments for the selected filters, with access to each shipment's details.
+- Provide a professionally typeset, print-ready PDF analytics report with the reporting period, key totals, readable brand and model tables, recurring table headers and page numbers. Detail navigation is available in the website. The PDF is a self-contained report.
+
+- The PDF includes an executive summary, key metrics and trends, charts, and an individual shipment appendix for the selected reporting period. Show discharged shipments by cargo type and reconcile vehicle, package and container totals to the detail tables.
+- Summarize recorded operational events such as arrival, clearance, delivery and closure by their actual dates within the selected period. The event view can include shipments discharged in a different period. Show pending follow-ups with a clear reference date.
+- Include an accounting section with recorded invoice totals by currency, QAR fund estimates and shipment closure or expense-sent status. Label all estimated values.
+- Present upcoming ETAs, potential delays and missing information in a Forecast section. State the forecast date range and generation date. Keep forecast figures distinct from actual discharge totals.
+
 ## Access and interface
 
-- Start with personal use and optional access for invited friends. The proposed model is an owner administrator, invitees as users by default, and administrator assignment by the owner. Authentication, durable shipment storage and document upload policies remain to be implemented.
+- Start with personal use and invited accounts. Preserve the legacy permission split. The owner assigns the Admin role. A standard User can browse and search shipments, view shipment and cheque details, use Tracking Portals, view Analytics, and export the reports available to them.
+- Sign in with a username and password. Supabase Auth uses `username@aha-app.com` as an internal address, as in the legacy app. The project owner approves usernames and roles, and can change each role's reusable invite code independently in Supabase SQL Editor.
+- Admins can create, edit, and delete shipments and cheques, replace cheques and maintain cheque history, import shipments from Excel, and manage brands, carriers, and shipping lines wherever editing is available. Enforce role checks in Supabase as well as in the interface.
+- Authentication, durable shipment storage, and document upload policies are planned implementation work.
 - The application is in English and responsive across phone, tablet and desktop. Provide **Light**, **Dark** and **System** options during visual design.
 - Reserve left navigation for **Dashboard**, **Shipments**, **Manage Inputs**, **Tracking Portals**, **Cheque Tracking** and **Analytics**. Review the design, logo and detailed Analytics workflow after settling the operational logic.

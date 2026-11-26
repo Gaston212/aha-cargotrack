@@ -6,10 +6,11 @@ import { formatShipmentDate, isDelivered, shipmentTitle, type ArrivalStop, type 
 
 type ReviewAction = "update" | "record" | "remind";
 
-export function NeedsAttention({ shipments, today, message, onAction, onViewDetails, onEditDocuments, onReceiveDocuments }: {
+export function NeedsAttention({ shipments, today, message, canEdit, onAction, onViewDetails, onEditDocuments, onReceiveDocuments }: {
   shipments: Shipment[];
   today: string;
   message: string;
+  canEdit: boolean;
   onAction: (shipment: Shipment, stop: ArrivalStop, action: ReviewAction) => void;
   onViewDetails: (shipment: Shipment) => void;
   onEditDocuments: (shipment: Shipment) => void;
@@ -47,9 +48,11 @@ export function NeedsAttention({ shipments, today, message, onAction, onViewDeta
               </div>
               <div className="shipment-actions">
                 <button type="button" className="detail-button" onClick={() => onViewDetails(shipment)}>View Details</button>
+                {canEdit && <>
                 <button type="button" className="detail-button" onClick={() => onAction(shipment, stop, "update")}>Update ETA</button>
                 <button type="button" className="detail-button" onClick={() => onAction(shipment, stop, "record")}>Record Arrival</button>
                 <button type="button" className="detail-button" onClick={() => onAction(shipment, stop, "remind")}>Remind Me Tomorrow</button>
+                </>}
               </div>
             </li>
           ))}
@@ -69,8 +72,10 @@ export function NeedsAttention({ shipments, today, message, onAction, onViewDeta
               </div>
               <div className="shipment-actions">
                 <button type="button" className="detail-button" onClick={() => onViewDetails(shipment)}>View Details</button>
+                {canEdit && <>
                 <button type="button" className="detail-button" onClick={() => onEditDocuments(shipment)}>Edit Documents</button>
                 <button type="button" className="detail-button" onClick={() => onReceiveDocuments(shipment)}>Mark Documents Received</button>
+                </>}
               </div>
             </li>
           ))}
