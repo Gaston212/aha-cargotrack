@@ -65,7 +65,7 @@ The current dashboard uses demo shipments and saves edits in the browser. The pr
 ## Access and interface
 
 - Start with personal use and invited accounts. Preserve the legacy permission split. The owner assigns the Admin role. A standard User can browse and search shipments, view shipment and cheque details, use Tracking Portals, view Analytics, and export the reports available to them.
-- Sign in with a username and password. Supabase Auth uses `username@aha-app.com` as an internal address, as in the legacy app. The project owner approves usernames and roles, and can change each role's reusable invite code independently in Supabase SQL Editor.
+- Sign in with a username and password. Supabase Auth uses `username@aha-app.com` as an internal address, as in the legacy app. Invitees choose an available username. Their invite code assigns User or Admin access at registration. The project owner shares each code manually and can change it independently in Supabase SQL Editor.
 - Admins can create, edit, and delete shipments and cheques, replace cheques and maintain cheque history, import shipments from Excel, and manage brands, carriers, and shipping lines wherever editing is available. Enforce role checks in Supabase as well as in the interface.
 - Authentication, durable shipment storage, and document upload policies are planned implementation work.
 - The application is in English and responsive across phone, tablet and desktop. Provide **Light**, **Dark** and **System** options during visual design.
