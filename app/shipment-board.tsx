@@ -1,22 +1,34 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Anchor, CalendarClock, ChevronDown, CircleCheck, Container, Search, Ship, X } from "lucide-react";
+import { Anchor, CalendarClock, ChevronDown, LayoutDashboard, Package, Search, X } from "lucide-react";
 import { InspectionPlanner } from "./inspection-planner";
 import { EstimatedFundSummary } from "./estimated-fund-summary";
 import { nextCalendarDay } from "./inspection-plan";
 import { arrivalStopDetails, qatarCalendarDay } from "./arrival-review";
 import { NeedsAttention } from "./needs-attention";
+import { dashboardGroups, OperationsDashboard, type DashboardGroup } from "./operations-dashboard";
 import { clearanceStates, demoShipments, formatShipmentDate, isDelivered, shipmentCanReceived, shipmentClearance, shipmentContainerCount, shipmentStates, shipmentTitle, type ArrivalStop, type Shipment } from "./shipments";
 import { ShipmentArrival, ShipmentArrivalForm } from "./shipment-arrival";
 import { ShipmentDocumentsForm } from "./shipment-documents";
 import { ShipmentEdit } from "./shipment-edit";
 
 const states = Object.keys(shipmentStates) as Shipment["state"][];
-const stateIcons = { transit: Ship, arrived: Ship, berthed: Anchor, port: Container, delivered: CircleCheck, closed: CircleCheck };
 const shipmentStorageKey = "aha-cargotrack-demo-arrivals";
 const dialogTitles = { details: "", eta: "Edit ETA", planner: "Inspection Planner", edit: "Edit Shipment", record: "Record Arrival", documents: "Edit Documents" };
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const shipmentFilters = [
+  { key: "brand", label: "Brand", value: (s: Shipment) => s.brand },
+  { key: "cargo", label: "Cargo type", value: (s: Shipment) => s.cargo },
+  { key: "mode", label: "Shipment mode", value: (s: Shipment) => s.shipmentMode ?? "Container" },
+  { key: "clearance", label: "Clearance status", value: (s: Shipment) => {
+    const clearance = shipmentClearance(s);
+    return clearance && clearanceStates[clearance];
+  } },
+  { key: "carrier", label: "Carrier", value: (s: Shipment) => s.carrier },
+] as const;
+
+type ShipmentFilters = Partial<Record<(typeof shipmentFilters)[number]["key"], string>>;
 
 type DatabaseWorkspace = {
   shipments: Shipment[];
@@ -28,7 +40,10 @@ type DatabaseWorkspace = {
 };
 
 export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
+  const [page, setPage] = useState<"dashboard" | "shipments">("dashboard");
+  const [dashboardGroup, setDashboardGroup] = useState<DashboardGroup>("total");
   const [query, setQuery] = useState("");
+  const [registerFilters, setRegisterFilters] = useState<ShipmentFilters>({});
   const [selectedState, setSelectedState] = useState<Shipment["state"] | "all">("all");
   const [selectedShipment, setSelectedShipment] = useState<Shipment | null>(null);
   const [dialogPage, setDialogPage] = useState<keyof typeof dialogTitles>("details");
@@ -73,9 +88,23 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
   const needle = query.trim().toLowerCase();
   const visibleShipments = shipments.filter((shipment) => {
     const matchesState = selectedState === "all" || shipment.state === selectedState;
-    const searchableValues = [shipment.reference, shipment.draftReference ?? "", shipmentTitle(shipment), shipment.cargo, shipment.origin, shipment.destination, shipment.carrier, shipment.connection?.port || ""];
-    return matchesState && searchableValues.some((value) => value.toLowerCase().includes(needle));
+    const searchableValues = [
+      shipment.reference, shipment.draftReference, shipmentTitle(shipment), shipment.cargo, shipment.brand, shipment.model,
+      shipment.origin, shipment.destination, shipment.carrier, shipment.connection?.port, shipment.shipmentMode,
+      shipment.billOfLading, shipment.bookingReference,
+    ].filter(Boolean).join(" ").toLowerCase();
+    return matchesState && dashboardGroups[dashboardGroup].matches(shipment)
+      && shipmentFilters.every(({ key, value }) => !registerFilters[key] || registerFilters[key] === value(shipment))
+      && needle.split(/\s+/).every((word) => searchableValues.includes(word));
   });
+
+  function openRegister(group: DashboardGroup) {
+    setDashboardGroup(group);
+    setSelectedState("all");
+    setRegisterFilters({});
+    setQuery("");
+    setPage("shipments");
+  }
 
   useEffect(() => {
     if (selectedShipment && !dialogRef.current?.open) {
@@ -174,45 +203,49 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
           </div> : <span className="demo-label">Demo data</span>}
         </div>
       </header>
-      <main className="frame workspace">
-        <h1>Shipment Dashboard</h1>
+      <div className="frame operations-layout">
+        <nav className="operations-nav" aria-label="Workspace">
+          <button type="button" aria-current={page === "dashboard" ? "page" : undefined} onClick={() => setPage("dashboard")}>
+            <LayoutDashboard size={20} aria-hidden="true" /> Dashboard
+          </button>
+          <button type="button" aria-current={page === "shipments" ? "page" : undefined} onClick={() => openRegister("total")}>
+            <Package size={20} aria-hidden="true" /> Shipments
+          </button>
+        </nav>
+      <main className="workspace operations-main">
         {database?.actionError && <p role="alert">{database.actionError}</p>}
         {!selectedShipment && writeError && <p className="arrival-error" role="alert">{writeError}</p>}
-        <div className="summary" aria-label="Shipment status summary">
-          {states.map((state) => {
-            const Icon = stateIcons[state];
-            return (
-              <button className="summary-card" key={state} type="button"
-                aria-pressed={selectedState === state}
-                onClick={() => setSelectedState((current) => current === state ? "all" : state)}>
-                <span className={`summary-icon ${state}`}><Icon size={23} aria-hidden="true" /></span>
-                <span>{shipmentStates[state]}</span>
-                <strong>{shipments.filter((shipment) => shipment.state === state).length}</strong>
-              </button>
-            );
-          })}
-        </div>
-        {today && <NeedsAttention shipments={shipments} today={today} message={reviewMessage} onAction={reviewArrival} canEdit={canEdit}
+        {page === "dashboard" ? <OperationsDashboard shipments={shipments} today={today} onOpenRegister={openRegister} onView={openShipment}>
+          {today && <NeedsAttention shipments={shipments} today={today} message={reviewMessage} onAction={reviewArrival} canEdit={canEdit}
           onViewDetails={openShipment} onEditDocuments={(shipment) => openShipment(shipment, "documents")}
           onReceiveDocuments={async (shipment) => {
             if (!await persistShipment(shipment, { originalDocumentsReceived: true })) return;
             setReviewMessage(`${shipmentTitle(shipment)} · Original documents marked as received.`);
           }} />}
+        </OperationsDashboard> : <>
+        <h1>Shipments</h1>
         <section className="manifest" aria-labelledby="manifest-title">
           <div className="manifest-head">
             <div>
               <h2 id="manifest-title">Shipment Register</h2>
               <p aria-live="polite">{visibleShipments.length} of {shipments.length} shipments</p>
+              {dashboardGroup !== "total" && <p>
+                <button type="button" className="operations-filter-chip" aria-label={`Clear ${dashboardGroups[dashboardGroup].label} filter`}
+                  onClick={() => setDashboardGroup("total")}>{dashboardGroups[dashboardGroup].label}<X size={14} aria-hidden="true" /></button>
+              </p>}
             </div>
             <div className="filters">
               <label className="search">
                 <Search size={18} aria-hidden="true" />
                 <input value={query} onChange={(event) => setQuery(event.target.value)} type="search"
-                  aria-label="Search shipments" placeholder="Search by reference or carrier" />
+                  aria-label="Search shipments" placeholder="Search shipments" />
               </label>
               <div className="status-filter">
                 <select aria-label="Shipment status" value={selectedState}
-                  onChange={(event) => setSelectedState(event.target.value as Shipment["state"] | "all")}>
+                  onChange={(event) => {
+                    setDashboardGroup("total");
+                    setSelectedState(event.target.value as Shipment["state"] | "all");
+                  }}>
                   <option value="all">All statuses</option>
                   {states.map((state) => <option key={state} value={state}>{shipmentStates[state]}</option>)}
                 </select>
@@ -220,6 +253,22 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
               </div>
             </div>
           </div>
+          <details className="register-filters">
+            <summary>Filters {Object.values(registerFilters).filter(Boolean).length || ""}</summary>
+            <div>
+              {shipmentFilters.map(({ key, label, value }) => (
+                <label key={key}>{label}
+                  <select value={registerFilters[key] ?? ""}
+                    onChange={(event) => setRegisterFilters({ ...registerFilters, [key]: event.target.value })}>
+                    <option value="">All</option>
+                    {Array.from(new Set(shipments.map(value).filter(Boolean))).sort().map((option) => (
+                      <option key={option} value={option}>{option}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          </details>
           {database && canEdit && <form className="workspace-new-draft" onSubmit={async (event) => {
             event.preventDefault();
             const form = event.currentTarget;
@@ -288,7 +337,9 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
             )}
           </div>
         </section>
+        </>}
       </main>
+      </div>
       <dialog ref={dialogRef} className={dialogPage === "planner" ? "planner-dialog" : undefined}
         aria-labelledby="detail-title" onCancel={(event) => { if (savingRef.current) event.preventDefault(); }}
         onClose={() => { setSelectedShipment(null); setWriteError(""); }}>
@@ -356,6 +407,8 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                 <div><dt>Route</dt><dd>{selectedShipment.origin} / {selectedShipment.destination}</dd></div>
                 <div><dt>Destination country</dt><dd>{selectedShipment.destinationCountry}</dd></div>
                 <div><dt>Carrier</dt><dd><bdi>{selectedShipment.carrier}</bdi></dd></div>
+                {selectedShipment.billOfLading && <div><dt>Bill of lading</dt><dd><bdi>{selectedShipment.billOfLading}</bdi></dd></div>}
+                {selectedShipment.bookingReference && <div><dt>Booking reference</dt><dd><bdi>{selectedShipment.bookingReference}</bdi></dd></div>}
                 <div><dt>Status</dt><dd>{shipmentStates[selectedShipment.state]}</dd></div>
                 <div><dt>Original Documents</dt><dd>{selectedShipment.originalDocumentsReceived ? "Received" : "Not received"}</dd></div>
                 <div><dt>CAN</dt><dd>{shipmentCanReceived(selectedShipment) ? "Received" : "Not received"}</dd></div>

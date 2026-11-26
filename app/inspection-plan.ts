@@ -10,6 +10,7 @@ type PlanInput = {
 };
 
 const dayMs = 86_400_000;
+const hamadFreeDays = 7;
 const total = ({ twenty, forty }: ContainerCounts) => twenty + forty;
 const dateKey = (day: number) => new Date(day * dayMs).toISOString().slice(0, 10);
 
@@ -22,6 +23,15 @@ function dateNumber(value: string) {
 export function nextCalendarDay(value: string) {
   const day = dateNumber(value);
   return Number.isFinite(day) ? dateKey(day + 1) : "";
+}
+
+export function calendarDaysUntil(today: string, target: string) {
+  return dateNumber(target) - dateNumber(today);
+}
+
+export function hamadLastFreeDay(dischargedOn: string) {
+  const discharge = dateNumber(dischargedOn);
+  return Number.isFinite(discharge) ? dateKey(discharge + hamadFreeDays - 1) : "";
 }
 
 function takeContainers(remaining: ContainerCounts, capacity: number, override?: ContainerCounts) {
@@ -43,7 +53,7 @@ type PlanDay = {
 export function buildInspectionPlan(input: PlanInput) {
   const discharge = dateNumber(input.dischargedOn);
   const start = dateNumber(input.startOn);
-  const lastFree = discharge + 6;
+  const lastFree = discharge + hamadFreeDays - 1;
   const { dailyCapacity, overrides, skipFridays } = input;
   const values = [input.remaining.twenty, input.remaining.forty, dailyCapacity];
   if (!Number.isFinite(discharge) || !Number.isFinite(start) || start < discharge ||

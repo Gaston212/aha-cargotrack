@@ -73,6 +73,7 @@ export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
       ...shipment, ...arrival, ...estimate,
       draftReference,
       origin, destination, carrier, destinationCountry, state, arrivedOn, dischargedOn,
+      billOfLading: read("billOfLading"), bookingReference: read("bookingReference"),
       brand: read("brand"), model: read("model"),
       clearance: savedClearance,
       originalDocumentsReceived: form.has("originalDocumentsReceived"),
@@ -151,6 +152,8 @@ export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
           onChange={(event) => setDestinationCountry(event.target.value.toUpperCase())} />
       </label>
       <label>Carrier<input name="carrier" defaultValue={shipment.carrier} required={!shipment.draftReference} /></label>
+      <label>Bill of lading number<input name="billOfLading" defaultValue={shipment.billOfLading} /></label>
+      <label>Booking reference<input name="bookingReference" defaultValue={shipment.bookingReference} /></label>
       <div className="planner-inputs">
         <label>20 ft containers<input type="number" min="0" step="1" value={twenty}
           onChange={(event) => setEstimateField("twenty", event.target.value)} /></label>

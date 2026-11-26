@@ -37,6 +37,8 @@ export type Shipment = ArrivalPlan & {
   origin: string;
   destination: string;
   carrier: string;
+  billOfLading?: string;
+  bookingReference?: string;
   destinationCountry: string;
   arrivedOn?: string;
   etaReminders?: Partial<Record<ArrivalStop, { eta: string; port: string; remindOn: string }>>;
