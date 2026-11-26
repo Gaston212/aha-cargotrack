@@ -1,0 +1,144 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Anchor, ChevronDown, CircleCheck, Container, Search, Ship, X } from "lucide-react";
+import { demoShipments, formatShipmentDate, shipmentStates, type Shipment } from "./shipments";
+
+const states = Object.keys(shipmentStates) as Shipment["state"][];
+const stateIcons = { transit: Ship, port: Container, delivered: CircleCheck };
+
+export function ShipmentBoard() {
+  const [query, setQuery] = useState("");
+  const [selectedState, setSelectedState] = useState<Shipment["state"] | "all">("all");
+  const [selectedShipment, setSelectedShipment] = useState<Shipment | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  const needle = query.trim().toLowerCase();
+  const visibleShipments = demoShipments.filter((shipment) => {
+    const matchesState = selectedState === "all" || shipment.state === selectedState;
+    const searchableValues = [shipment.reference, shipment.cargo, shipment.origin, shipment.destination, shipment.carrier];
+    return matchesState && searchableValues.some((value) => value.toLowerCase().includes(needle));
+  });
+
+  useEffect(() => {
+    if (selectedShipment && !dialogRef.current?.open) {
+      dialogRef.current?.showModal();
+    }
+  }, [selectedShipment]);
+
+  return (
+    <>
+      <header className="masthead">
+        <div className="frame masthead-inner">
+          <div className="brand">
+            <span className="brand-icon"><Anchor size={22} aria-hidden="true" /></span>
+            <span>AHA CargoTrack</span>
+          </div>
+          <span className="demo-label">Demo data</span>
+        </div>
+      </header>
+      <main className="frame workspace">
+        <h1>Shipment Dashboard</h1>
+        <div className="summary" aria-label="Shipment status summary">
+          {states.map((state) => {
+            const Icon = stateIcons[state];
+            return (
+              <button className="summary-card" key={state} type="button"
+                aria-pressed={selectedState === state}
+                onClick={() => setSelectedState((current) => current === state ? "all" : state)}>
+                <span className={`summary-icon ${state}`}><Icon size={23} aria-hidden="true" /></span>
+                <span>{shipmentStates[state]}</span>
+                <strong>{demoShipments.filter((shipment) => shipment.state === state).length}</strong>
+              </button>
+            );
+          })}
+        </div>
+        <section className="manifest" aria-labelledby="manifest-title">
+          <div className="manifest-head">
+            <div>
+              <h2 id="manifest-title">Shipment Register</h2>
+              <p aria-live="polite">{visibleShipments.length} of {demoShipments.length} shipments</p>
+            </div>
+            <div className="filters">
+              <label className="search">
+                <Search size={18} aria-hidden="true" />
+                <input value={query} onChange={(event) => setQuery(event.target.value)} type="search"
+                  aria-label="Search shipments" placeholder="Search by reference or carrier" />
+              </label>
+              <div className="status-filter">
+                <select aria-label="Shipment status" value={selectedState}
+                  onChange={(event) => setSelectedState(event.target.value as Shipment["state"] | "all")}>
+                  <option value="all">All statuses</option>
+                  {states.map((state) => <option key={state} value={state}>{shipmentStates[state]}</option>)}
+                </select>
+                <ChevronDown size={16} aria-hidden="true" />
+              </div>
+            </div>
+          </div>
+          <div className="desktop-register">
+            <table aria-labelledby="manifest-title">
+              <thead><tr>
+                <th scope="col">Shipment</th><th scope="col">Route</th><th scope="col">Carrier</th>
+                <th scope="col">Estimated Arrival</th><th scope="col">Status</th><th scope="col">Details</th>
+              </tr></thead>
+              <tbody>
+                {visibleShipments.map((shipment) => <tr key={shipment.reference}>
+                  <th scope="row"><bdi>{shipment.reference}</bdi><span className="cargo">{shipment.cargo}</span></th>
+                  <td>{shipment.origin}<span className="route-separator"> / </span>{shipment.destination}</td>
+                  <td><bdi>{shipment.carrier}</bdi></td>
+                  <td>{formatShipmentDate(shipment.eta)}</td>
+                  <td><span className={`status ${shipment.state}`}>{shipmentStates[shipment.state]}</span></td>
+                  <td><button type="button" className="detail-button" aria-label={`View details for ${shipment.reference}`}
+                    onClick={() => setSelectedShipment(shipment)}>View details</button></td>
+                </tr>)}
+                {visibleShipments.length === 0 && <tr><td className="empty" colSpan={6}>No shipments match your search.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="mobile-register">
+            {visibleShipments.length === 0 ? (
+              <p className="empty">No shipments match your search.</p>
+            ) : (
+              <ul className="shipment-cards">
+                {visibleShipments.map((shipment) => (
+                  <li key={shipment.reference} className="shipment-card">
+                    <div className="shipment-card-head">
+                      <div>
+                        <h3>{shipment.reference}</h3>
+                        <span className="cargo">{shipment.cargo}</span>
+                      </div>
+                      <span className={`status ${shipment.state}`}>{shipmentStates[shipment.state]}</span>
+                    </div>
+                    <dl>
+                      <div><dt>Route</dt><dd>{shipment.origin} / {shipment.destination}</dd></div>
+                      <div><dt>Carrier</dt><dd>{shipment.carrier}</dd></div>
+                      <div><dt>Estimated Arrival</dt><dd>{formatShipmentDate(shipment.eta)}</dd></div>
+                    </dl>
+                    <button type="button" className="detail-button" aria-label={`View details for ${shipment.reference}`}
+                      onClick={() => setSelectedShipment(shipment)}>View details</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </main>
+      <dialog ref={dialogRef} aria-labelledby="detail-title" onClose={() => setSelectedShipment(null)}>
+        {selectedShipment && <>
+          <div className="detail-head">
+            <h2 id="detail-title">Shipment <bdi>{selectedShipment.reference}</bdi></h2>
+            <button type="button" className="icon-button" aria-label="Close details"
+              onClick={() => dialogRef.current?.close()}><X size={22} aria-hidden="true" /></button>
+          </div>
+          <dl>
+            <div><dt>Cargo</dt><dd>{selectedShipment.cargo}</dd></div>
+            <div><dt>Route</dt><dd>{selectedShipment.origin} / {selectedShipment.destination}</dd></div>
+            <div><dt>Carrier</dt><dd><bdi>{selectedShipment.carrier}</bdi></dd></div>
+            <div><dt>Estimated Arrival</dt><dd>{formatShipmentDate(selectedShipment.eta)}</dd></div>
+            <div><dt>Status</dt><dd>{shipmentStates[selectedShipment.state]}</dd></div>
+          </dl>
+        </>}
+      </dialog>
+    </>
+  );
+}
