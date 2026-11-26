@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { CalendarDays } from "lucide-react";
-import { formatShipmentDate, type ArrivalPlan, type ArrivalStop, type Shipment } from "./shipments";
+import { formatShipmentDate, shipmentTitle, type ArrivalPlan, type ArrivalStop, type Shipment } from "./shipments";
 
 function arrivalLabel(shipment: Shipment) {
   return shipment.destinationCountry === "QA" ? "Qatar ETA" : "Destination ETA";
@@ -45,7 +45,7 @@ export function ShipmentArrival({ shipment, onEdit }: { shipment: Shipment; onEd
     <div className="arrival">
       {onEdit ? (
         <button className="arrival-button" type="button" onClick={onEdit}
-          aria-label={`Edit ETA for ${shipment.reference}: ${arrival}`}>
+          aria-label={`Edit ETA for ${shipmentTitle(shipment)}: ${arrival}`}>
           <CalendarDays size={15} aria-hidden="true" />
           {arrival}
         </button>

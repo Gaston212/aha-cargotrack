@@ -1,4 +1,4 @@
-import type { Shipment } from "./shipments";
+import { shipmentContainerCount, type Shipment } from "./shipments";
 
 export type EstimatedFundInputs = Pick<Shipment,
   "cargo" | "shipmentMode" | "cargoQuantity" | "freightUnits" | "containerCounts" | "invoiceAmountUsd"
@@ -24,8 +24,7 @@ export function calculateEstimatedFund(input: EstimatedFundInputs) {
   const quantity = input.cargoQuantity;
   const vehicles = input.cargo === "Vehicles";
   const requiresQuantity = vehicles || mode === "RORO";
-  const calculatedUnits = (input.containerCounts?.twenty ?? 0) + (input.containerCounts?.forty ?? 0);
-  const units = input.freightUnits ?? (mode === "LCL" ? 1 : calculatedUnits);
+  const units = mode === "LCL" ? input.freightUnits ?? 1 : shipmentContainerCount(input);
   if ((requiresQuantity && !isPositiveCount(quantity)) || (mode !== "RORO" && !isPositiveCount(units))) return null;
 
   const invoiceQar = amount * 3.64;

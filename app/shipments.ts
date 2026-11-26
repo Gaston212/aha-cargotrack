@@ -31,6 +31,8 @@ export const shipmentModes = ["Container", "RORO", "LCL"] as const;
 export type Shipment = ArrivalPlan & {
   reference: string;
   cargo: string;
+  brand?: string;
+  model?: string;
   origin: string;
   destination: string;
   carrier: string;
@@ -50,14 +52,41 @@ export type Shipment = ArrivalPlan & {
 };
 
 export const demoShipments: Shipment[] = [
-  { reference: "AHA-1042", cargo: "Vehicles", origin: "Shanghai", destination: "Hamad Port", destinationCountry: "QA", carrier: "COSCO", eta: "2026-12-08", state: "transit" },
-  { reference: "AHA-1041", cargo: "Vehicles", origin: "Jebel Ali", destination: "Hamad Port", destinationCountry: "QA", carrier: "Asyad", eta: "2026-11-24", state: "port",
+  { reference: "AHA-1042", cargo: "Vehicles", brand: "JAC", model: "T8", cargoQuantity: 12, freightUnits: 2, origin: "Shanghai", destination: "Hamad Port", destinationCountry: "QA", carrier: "COSCO", eta: "2026-12-08", state: "transit" },
+  { reference: "AHA-1041", cargo: "Vehicles", brand: "JAC", model: "T9", cargoQuantity: 60, origin: "Jebel Ali", destination: "Hamad Port", destinationCountry: "QA", carrier: "Asyad", eta: "2026-11-24", state: "port",
     dischargedOn: "2026-11-24", containerCounts: { twenty: 0, forty: 30 } },
-  { reference: "AHA-1040", cargo: "Vehicles", origin: "Mundra", destination: "Hamad Port", destinationCountry: "QA", carrier: "MSC", eta: "2026-11-18", state: "delivered",
+  { reference: "AHA-1040", cargo: "Vehicles", brand: "TATA", model: "Safari", cargoQuantity: 12, freightUnits: 2, origin: "Mundra", destination: "Hamad Port", destinationCountry: "QA", carrier: "MSC", eta: "2026-11-18", state: "delivered",
     dischargedOn: "2026-11-18" },
-  { reference: "AHA-1039", cargo: "Spare Parts", origin: "Ningbo", destination: "Hamad Port", destinationCountry: "QA", carrier: "OOCL", eta: "", state: "transit",
+  { reference: "AHA-1039", cargo: "Spare Parts", brand: "XCMG", cargoQuantity: 24, shipmentMode: "LCL", origin: "Ningbo", destination: "Hamad Port", destinationCountry: "QA", carrier: "OOCL", eta: "", state: "transit",
     connection: { port: "Khalifa Port", eta: "2026-12-10" } },
 ];
+
+export function shipmentContainerCount(shipment: Pick<Shipment, "freightUnits" | "containerCounts">) {
+  return shipment.freightUnits ?? ((shipment.containerCounts?.twenty ?? 0) + (shipment.containerCounts?.forty ?? 0));
+}
+
+export function shipmentTitle(shipment: Shipment) {
+  const brand = shipment.brand?.trim();
+  const model = shipment.model?.trim();
+  const quantity = shipment.cargoQuantity;
+  const mode = shipment.shipmentMode ?? "Container";
+  const containers = shipmentContainerCount(shipment);
+  const containerLabel = `${containers} ${containers === 1 ? "Container" : "Containers"}`;
+  const cargo = shipment.cargo;
+  let description = model && cargo === "Spare Parts" ? `${cargo} of ${model}` : model || cargo;
+
+  if (mode === "Container" && containers > 0 && cargo === "Spare Parts") {
+    description = `${containerLabel} of ${[brand, cargo].filter(Boolean).join(" ")}`;
+  } else if (mode === "Container" && quantity && containers > 0) {
+    description = `${quantity} ${quantity === 1 ? "unit" : "units"} of ${description} in ${containerLabel}`;
+  } else if (mode === "LCL") {
+    description = [quantity, "LCL", cargo, model && `of ${model}`].filter(Boolean).join(" ");
+  } else {
+    description = [quantity, description, mode === "RORO" && "RORO"].filter(Boolean).join(" ");
+  }
+
+  return brand ? `${brand} — ${description}` : description;
+}
 
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   weekday: "long",

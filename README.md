@@ -18,3 +18,7 @@ Sample records are in `app/shipments.ts`. The dashboard displays sample data.
 Set the project URL and publishable key in Vercel or copy `.env.example` to `.env.local` for local development.
 
 `GET /api/health/supabase` checks whether the configured Supabase Auth API responds. It returns only a connection status.
+
+## Product decisions
+
+See [the workflow decisions](docs/product-decisions.md) for the agreed shipment, document, tracking and clearance rules.

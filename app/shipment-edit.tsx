@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { qatarCalendarDay } from "./arrival-review";
+import { ShipmentDocumentFields } from "./shipment-documents";
 import { EstimatedFundSummary } from "./estimated-fund-summary";
 import { readArrivalPlan, ShipmentArrivalFields } from "./shipment-arrival";
 import { clearanceImpliesCanReceived, clearanceStates, isDelivered, isDischarged, shipmentCanReceived, shipmentClearance, shipmentModes, shipmentStates, type Shipment } from "./shipments";
@@ -66,6 +67,7 @@ export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
     onSave({
       ...shipment, ...arrival, ...estimate,
       origin, destination, carrier, destinationCountry, state, arrivedOn, dischargedOn,
+      brand: read("brand"), model: read("model"),
       clearance: savedClearance,
       originalDocumentsReceived: form.has("originalDocumentsReceived"),
       canReceived: canReceived || autoCanReceived,
@@ -114,19 +116,10 @@ export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
           </select>
         </label>
       )}
-      <fieldset className="shipment-documents">
-        <legend>Shipping Documents</legend>
-        <label>
-          <input type="checkbox" name="originalDocumentsReceived" defaultChecked={shipment.originalDocumentsReceived} />
-          Original Documents Received
-        </label>
-        <label>
-          <input type="checkbox" checked={canReceived || autoCanReceived} disabled={autoCanReceived}
-            onChange={(event) => setCanReceived(event.target.checked)} />
-          CAN Received
-        </label>
-        {autoCanReceived && <p>Marked as received because clearance has started.</p>}
-      </fieldset>
+      <ShipmentDocumentFields shipment={shipment} canReceived={canReceived} autoCanReceived={autoCanReceived}
+        onCanChange={setCanReceived} />
+      <label>Brand<input name="brand" defaultValue={shipment.brand} /></label>
+      <label>Model<input name="model" defaultValue={shipment.model} /></label>
       <label>Cargo type
         <select value={cargo} onChange={(event) => setEstimateField("cargo", event.target.value)}>
           <option>Vehicles</option>

@@ -7,19 +7,22 @@ import { EstimatedFundSummary } from "./estimated-fund-summary";
 import { nextCalendarDay } from "./inspection-plan";
 import { arrivalStopDetails, qatarCalendarDay } from "./arrival-review";
 import { NeedsAttention } from "./needs-attention";
-import { clearanceStates, demoShipments, formatShipmentDate, isDelivered, shipmentCanReceived, shipmentClearance, shipmentStates, type ArrivalStop, type Shipment } from "./shipments";
+import { clearanceStates, demoShipments, formatShipmentDate, isDelivered, shipmentCanReceived, shipmentClearance, shipmentContainerCount, shipmentStates, shipmentTitle, type ArrivalStop, type Shipment } from "./shipments";
 import { ShipmentArrival, ShipmentArrivalForm } from "./shipment-arrival";
+import { ShipmentDocumentsForm } from "./shipment-documents";
 import { ShipmentEdit } from "./shipment-edit";
 
 const states = Object.keys(shipmentStates) as Shipment["state"][];
 const stateIcons = { transit: Ship, arrived: Ship, berthed: Anchor, port: Container, delivered: CircleCheck, closed: CircleCheck };
 const shipmentStorageKey = "aha-cargotrack-demo-arrivals";
+const dialogTitles = { details: "", eta: "Edit ETA", planner: "Inspection Planner", edit: "Edit Shipment", record: "Record Arrival", documents: "Edit Documents" };
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 export function ShipmentBoard() {
   const [query, setQuery] = useState("");
   const [selectedState, setSelectedState] = useState<Shipment["state"] | "all">("all");
   const [selectedShipment, setSelectedShipment] = useState<Shipment | null>(null);
-  const [dialogPage, setDialogPage] = useState<"details" | "eta" | "planner" | "edit" | "record">("details");
+  const [dialogPage, setDialogPage] = useState<keyof typeof dialogTitles>("details");
   const [shipmentChanges, setShipmentChanges] = useState<Record<string, Partial<Shipment>>>({});
   const [selectedStop, setSelectedStop] = useState<ArrivalStop>("destination");
   const [today, setToday] = useState("");
@@ -55,7 +58,7 @@ export function ShipmentBoard() {
   const needle = query.trim().toLowerCase();
   const visibleShipments = shipments.filter((shipment) => {
     const matchesState = selectedState === "all" || shipment.state === selectedState;
-    const searchableValues = [shipment.reference, shipment.cargo, shipment.origin, shipment.destination, shipment.carrier, shipment.connection?.port || ""];
+    const searchableValues = [shipment.reference, shipmentTitle(shipment), shipment.cargo, shipment.origin, shipment.destination, shipment.carrier, shipment.connection?.port || ""];
     return matchesState && searchableValues.some((value) => value.toLowerCase().includes(needle));
   });
 
@@ -65,9 +68,9 @@ export function ShipmentBoard() {
     }
   }, [selectedShipment]);
 
-  function openShipment(shipment: Shipment, editEta = false) {
+  function openShipment(shipment: Shipment, page: keyof typeof dialogTitles = "details") {
     setSelectedStop("destination");
-    setDialogPage(editEta ? "eta" : "details");
+    setDialogPage(page);
     setSelectedShipment(shipment);
   }
 
@@ -104,7 +107,7 @@ export function ShipmentBoard() {
       if (!details) return;
       const remindOn = nextCalendarDay(qatarCalendarDay());
       persistShipment(shipment, { etaReminders: { ...shipment.etaReminders, [stop]: { eta: details.eta, port: details.port, remindOn } } });
-      setReviewMessage(`${shipment.reference} · ${details.port} reminder set for ${formatShipmentDate(remindOn)}.`);
+      setReviewMessage(`${shipmentTitle(shipment)} · ${details.port} reminder set for ${formatShipmentDate(remindOn)}.`);
       return;
     }
     setSelectedStop(stop);
@@ -113,7 +116,7 @@ export function ShipmentBoard() {
   }
 
   const selectedClearance = selectedShipment && shipmentClearance(selectedShipment);
-  const dialogTitle = { details: "Shipment", eta: "Edit ETA", planner: "Inspection Planner", edit: "Edit Shipment", record: "Record Arrival" }[dialogPage];
+  const dialogTitle = dialogTitles[dialogPage];
 
   return (
     <>
@@ -143,9 +146,10 @@ export function ShipmentBoard() {
           })}
         </div>
         {today && <NeedsAttention shipments={shipments} today={today} message={reviewMessage} onAction={reviewArrival}
+          onViewDetails={openShipment} onEditDocuments={(shipment) => openShipment(shipment, "documents")}
           onReceiveDocuments={(shipment) => {
             persistShipment(shipment, { originalDocumentsReceived: true });
-            setReviewMessage(`${shipment.reference} · Original documents marked as received.`);
+            setReviewMessage(`${shipmentTitle(shipment)} · Original documents marked as received.`);
           }} />}
         <section className="manifest" aria-labelledby="manifest-title">
           <div className="manifest-head">
@@ -177,12 +181,12 @@ export function ShipmentBoard() {
               </tr></thead>
               <tbody>
                 {visibleShipments.map((shipment) => <tr key={shipment.reference}>
-                  <th scope="row"><bdi>{shipment.reference}</bdi><span className="cargo">{shipment.cargo}</span></th>
+                  <th scope="row"><button type="button" className="shipment-title-button" onClick={() => openShipment(shipment)}>{shipmentTitle(shipment)}</button><span className="cargo">{shipment.cargo}</span></th>
                   <td>{shipment.origin}<span className="route-separator"> / </span>{shipment.destination}</td>
                   <td><bdi>{shipment.carrier}</bdi></td>
-                  <td><ShipmentArrival shipment={shipment} onEdit={() => openShipment(shipment, true)} /></td>
+                  <td><ShipmentArrival shipment={shipment} onEdit={() => openShipment(shipment, "eta")} /></td>
                   <td><span className={`status ${shipment.state}`}>{shipmentStates[shipment.state]}</span></td>
-                  <td><button type="button" className="detail-button" aria-label={`View details for ${shipment.reference}`}
+                  <td><button type="button" className="detail-button" aria-label={`View details for ${shipmentTitle(shipment)}`}
                     onClick={() => openShipment(shipment)}>View details</button></td>
                 </tr>)}
                 {visibleShipments.length === 0 && <tr><td className="empty" colSpan={6}>No shipments match your search.</td></tr>}
@@ -198,7 +202,7 @@ export function ShipmentBoard() {
                   <li key={shipment.reference} className="shipment-card">
                     <div className="shipment-card-head">
                       <div>
-                        <h3>{shipment.reference}</h3>
+                        <h3><button type="button" className="shipment-title-button" onClick={() => openShipment(shipment)}>{shipmentTitle(shipment)}</button></h3>
                         <span className="cargo">{shipment.cargo}</span>
                       </div>
                       <span className={`status ${shipment.state}`}>{shipmentStates[shipment.state]}</span>
@@ -206,9 +210,9 @@ export function ShipmentBoard() {
                     <dl>
                       <div><dt>Route</dt><dd>{shipment.origin} / {shipment.destination}</dd></div>
                       <div><dt>Carrier</dt><dd>{shipment.carrier}</dd></div>
-                      <div><dt>Arrival</dt><dd><ShipmentArrival shipment={shipment} onEdit={() => openShipment(shipment, true)} /></dd></div>
+                      <div><dt>Arrival</dt><dd><ShipmentArrival shipment={shipment} onEdit={() => openShipment(shipment, "eta")} /></dd></div>
                     </dl>
-                    <button type="button" className="detail-button" aria-label={`View details for ${shipment.reference}`}
+                    <button type="button" className="detail-button" aria-label={`View details for ${shipmentTitle(shipment)}`}
                       onClick={() => openShipment(shipment)}>View details</button>
                   </li>
                 ))}
@@ -221,7 +225,7 @@ export function ShipmentBoard() {
         aria-labelledby="detail-title" onClose={() => setSelectedShipment(null)}>
         {selectedShipment && <>
           <div className="detail-head">
-            <h2 id="detail-title">{dialogTitle} <bdi>{selectedShipment.reference}</bdi></h2>
+            <h2 id="detail-title">{dialogTitle && `${dialogTitle} · `}{shipmentTitle(selectedShipment)}</h2>
             <button type="button" className="icon-button" aria-label="Close details"
               onClick={() => dialogRef.current?.close()}><X size={22} aria-hidden="true" /></button>
           </div>
@@ -252,17 +256,39 @@ export function ShipmentBoard() {
           {dialogPage === "edit" && (
             <ShipmentEdit shipment={selectedShipment} onSave={saveShipment} onCancel={() => setDialogPage("details")} />
           )}
+          {dialogPage === "documents" && (
+            <ShipmentDocumentsForm shipment={selectedShipment} onSave={saveShipment} onCancel={() => dialogRef.current?.close()} />
+          )}
           {dialogPage === "planner" && <InspectionPlanner shipment={selectedShipment} />}
           {dialogPage === "details" && (
             <>
               <dl>
                 <div><dt>Arrival</dt><dd><ShipmentArrival shipment={selectedShipment} onEdit={() => setDialogPage("eta")} /></dd></div>
                 <div><dt>Cargo</dt><dd>{selectedShipment.cargo}</dd></div>
+                {selectedShipment.brand && <div><dt>Brand</dt><dd>{selectedShipment.brand}</dd></div>}
+                {selectedShipment.model && <div><dt>Model</dt><dd>{selectedShipment.model}</dd></div>}
+                {selectedShipment.cargoQuantity != null && (
+                  <div><dt>{selectedShipment.cargo === "Spare Parts" ? "Package count (PKG)" : "Vehicle quantity"}</dt><dd>{selectedShipment.cargoQuantity}</dd></div>
+                )}
+                <div><dt>Shipment mode</dt><dd>{selectedShipment.shipmentMode ?? "Container"}</dd></div>
+                {(selectedShipment.shipmentMode ?? "Container") === "Container" && shipmentContainerCount(selectedShipment) > 0 && (
+                  <div><dt>Container count</dt><dd>{shipmentContainerCount(selectedShipment)}</dd></div>
+                )}
+                {selectedShipment.shipmentMode === "LCL" && selectedShipment.freightUnits != null && (
+                  <div><dt>Chargeable freight units</dt><dd>{selectedShipment.freightUnits}</dd></div>
+                )}
+                {selectedShipment.containerCounts && (
+                  <div><dt>Container sizes</dt><dd>{selectedShipment.containerCounts.twenty} × 20 ft · {selectedShipment.containerCounts.forty} × 40 ft</dd></div>
+                )}
                 <div><dt>Route</dt><dd>{selectedShipment.origin} / {selectedShipment.destination}</dd></div>
+                <div><dt>Destination country</dt><dd>{selectedShipment.destinationCountry}</dd></div>
                 <div><dt>Carrier</dt><dd><bdi>{selectedShipment.carrier}</bdi></dd></div>
                 <div><dt>Status</dt><dd>{shipmentStates[selectedShipment.state]}</dd></div>
                 <div><dt>Original Documents</dt><dd>{selectedShipment.originalDocumentsReceived ? "Received" : "Not received"}</dd></div>
                 <div><dt>CAN</dt><dd>{shipmentCanReceived(selectedShipment) ? "Received" : "Not received"}</dd></div>
+                {selectedShipment.invoiceAmountUsd != null && (
+                  <div><dt>Invoice total</dt><dd>{usd.format(selectedShipment.invoiceAmountUsd)}</dd></div>
+                )}
                 {selectedShipment.arrivedOn && <div><dt>Actual arrival</dt><dd>{formatShipmentDate(selectedShipment.arrivedOn)}</dd></div>}
                 {selectedShipment.connection?.arrivedOn && (
                   <div><dt>Arrival at {selectedShipment.connection.port}</dt><dd>{formatShipmentDate(selectedShipment.connection.arrivedOn)}</dd></div>

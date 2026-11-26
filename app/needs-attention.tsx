@@ -2,15 +2,17 @@
 
 import { BellRing } from "lucide-react";
 import { etaReviewsDue } from "./arrival-review";
-import { formatShipmentDate, isDelivered, type ArrivalStop, type Shipment } from "./shipments";
+import { formatShipmentDate, isDelivered, shipmentTitle, type ArrivalStop, type Shipment } from "./shipments";
 
 type ReviewAction = "update" | "record" | "remind";
 
-export function NeedsAttention({ shipments, today, message, onAction, onReceiveDocuments }: {
+export function NeedsAttention({ shipments, today, message, onAction, onViewDetails, onEditDocuments, onReceiveDocuments }: {
   shipments: Shipment[];
   today: string;
   message: string;
   onAction: (shipment: Shipment, stop: ArrivalStop, action: ReviewAction) => void;
+  onViewDetails: (shipment: Shipment) => void;
+  onEditDocuments: (shipment: Shipment) => void;
   onReceiveDocuments: (shipment: Shipment) => void;
 }) {
   const reviews = etaReviewsDue(shipments, today);
@@ -39,10 +41,12 @@ export function NeedsAttention({ shipments, today, message, onAction, onReceiveD
                 <span className={`status ${overdue ? "port" : "transit"}`}>
                   {overdue ? "ETA Passed · Review Needed" : "ETA Today"}
                 </span>
-                <p><strong>{shipment.reference}</strong> · {port} ({stop === "destination" ? "destination" : "intermediate port"})</p>
+                <p><button type="button" className="shipment-title-button" onClick={() => onViewDetails(shipment)}>{shipmentTitle(shipment)}</button></p>
+                <p>{port} ({stop === "destination" ? "destination" : "intermediate port"})</p>
                 <p>{formatShipmentDate(eta)}</p>
               </div>
               <div className="shipment-actions">
+                <button type="button" className="detail-button" onClick={() => onViewDetails(shipment)}>View Details</button>
                 <button type="button" className="detail-button" onClick={() => onAction(shipment, stop, "update")}>Update ETA</button>
                 <button type="button" className="detail-button" onClick={() => onAction(shipment, stop, "record")}>Record Arrival</button>
                 <button type="button" className="detail-button" onClick={() => onAction(shipment, stop, "remind")}>Remind Me Tomorrow</button>
@@ -59,10 +63,15 @@ export function NeedsAttention({ shipments, today, message, onAction, onReceiveD
                 <span className={`status ${urgent ? "documents-urgent" : "port"}`}>
                   {urgent ? "Urgent · Original Documents Missing" : "Original Documents Missing"}
                 </span>
-                <p><strong>{shipment.reference}</strong> · {shipment.destination}</p>
+                <p><button type="button" className="shipment-title-button" onClick={() => onViewDetails(shipment)}>{shipmentTitle(shipment)}</button></p>
+                <p>{shipment.destination}</p>
                 <p>{shipment.destinationCountry === "QA" ? "Qatar ETA" : "Destination ETA"} · {formatShipmentDate(shipment.eta)}</p>
               </div>
-              <button type="button" className="detail-button" onClick={() => onReceiveDocuments(shipment)}>Mark Documents Received</button>
+              <div className="shipment-actions">
+                <button type="button" className="detail-button" onClick={() => onViewDetails(shipment)}>View Details</button>
+                <button type="button" className="detail-button" onClick={() => onEditDocuments(shipment)}>Edit Documents</button>
+                <button type="button" className="detail-button" onClick={() => onReceiveDocuments(shipment)}>Mark Documents Received</button>
+              </div>
             </li>
           ))}
         </ul>
