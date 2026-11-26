@@ -2,33 +2,36 @@
 
 import { useState, type FormEvent } from "react";
 import { CalendarDays } from "lucide-react";
-import { formatShipmentDate, type ArrivalPlan, type Shipment } from "./shipments";
+import { formatShipmentDate, type ArrivalPlan, type ArrivalStop, type Shipment } from "./shipments";
 
 function arrivalLabel(shipment: Shipment) {
   return shipment.destinationCountry === "QA" ? "Qatar ETA" : "Destination ETA";
 }
 
-export function readArrivalPlan(form: FormData): ArrivalPlan | null {
+export function readArrivalPlan(form: FormData, shipment: Shipment): ArrivalPlan | null {
   const port = String(form.get("port") ?? "").trim();
   const portEta = String(form.get("portEta") ?? "");
-  if (portEta && !port) return null;
+  const arrivedOn = form.has("portArrival")
+    ? String(form.get("portArrival") ?? "")
+    : port === shipment.connection?.port ? shipment.connection.arrivedOn : undefined;
+  if ((portEta || arrivedOn) && !port) return null;
   return {
     eta: String(form.get("eta") ?? ""),
-    connection: port ? { port, eta: portEta } : null,
+    connection: port ? { port, eta: portEta, arrivedOn } : null,
   };
 }
 
-export function ShipmentArrivalFields({ shipment, autoFocus = false }: { shipment: Shipment; autoFocus?: boolean }) {
+export function ShipmentArrivalFields({ shipment, focusStop = "destination" }: { shipment: Shipment; focusStop?: ArrivalStop }) {
   return (
     <>
       <label>{arrivalLabel(shipment)}
-        <input type="date" name="eta" defaultValue={shipment.eta} autoFocus={autoFocus} />
+        <input type="date" name="eta" defaultValue={shipment.eta} autoFocus={focusStop === "destination"} />
       </label>
       <label>Intermediate port
         <input name="port" type="text" defaultValue={shipment.connection?.port} placeholder="e.g. Khalifa Port" maxLength={100} />
       </label>
       <label>Intermediate port ETA
-        <input name="portEta" type="date" defaultValue={shipment.connection?.eta} />
+        <input name="portEta" type="date" defaultValue={shipment.connection?.eta} autoFocus={focusStop === "intermediate"} />
       </label>
     </>
   );
@@ -58,9 +61,10 @@ export function ShipmentArrival({ shipment, onEdit }: { shipment: Shipment; onEd
 }
 
 export function ShipmentArrivalForm({
-  shipment, onSave, onCancel,
+  shipment, focusStop, onSave, onCancel,
 }: {
   shipment: Shipment;
+  focusStop?: ArrivalStop;
   onSave: (plan: ArrivalPlan) => void;
   onCancel: () => void;
 }) {
@@ -68,7 +72,7 @@ export function ShipmentArrivalForm({
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const arrival = readArrivalPlan(new FormData(event.currentTarget));
+    const arrival = readArrivalPlan(new FormData(event.currentTarget), shipment);
     if (!arrival) {
       setError("Enter the intermediate port name.");
       return;
@@ -79,7 +83,7 @@ export function ShipmentArrivalForm({
 
   return (
     <form className="arrival-form" onSubmit={save}>
-      <ShipmentArrivalFields shipment={shipment} autoFocus />
+      <ShipmentArrivalFields shipment={shipment} focusStop={focusStop} />
       {error && <p className="arrival-error" role="alert">{error}</p>}
       <div className="arrival-actions">
         <button className="detail-button" type="button" onClick={onCancel}>Cancel</button>

@@ -1,0 +1,28 @@
+import type { ArrivalStop, Shipment } from "./shipments";
+
+const qatarCalendar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Qatar", dateStyle: "short" });
+
+export function qatarCalendarDay(now = new Date()) {
+  return qatarCalendar.format(now);
+}
+
+export function arrivalStopDetails(shipment: Shipment, stop: ArrivalStop) {
+  return stop === "intermediate"
+    ? shipment.connection
+    : { port: shipment.destination, eta: shipment.eta, arrivedOn: shipment.arrivedOn };
+}
+
+export function etaReviewsDue(shipments: Shipment[], today: string) {
+  return shipments.flatMap((shipment) => {
+    if (shipment.state !== "transit" || !today) return [];
+    const stops: ArrivalStop[] = ["destination", "intermediate"];
+    return stops.flatMap((stop) => {
+      const details = arrivalStopDetails(shipment, stop);
+      if (!details?.port || !details.eta || details.arrivedOn || details.eta > today) return [];
+      const reminder = shipment.etaReminders?.[stop];
+      if (reminder?.eta === details.eta && reminder.port === details.port && reminder.remindOn > today) return [];
+
+      return [{ shipment, stop, port: details.port, eta: details.eta, overdue: details.eta < today }];
+    });
+  }).sort((left, right) => left.eta.localeCompare(right.eta));
+}

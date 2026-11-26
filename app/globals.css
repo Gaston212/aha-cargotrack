@@ -187,3 +187,31 @@ dialog[open] { animation: reveal-details 170ms ease-out; }
 .arrival-form select { min-height: 44px; padding-inline: 10px; border-color: #bfcdd7; }
 .shipment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: 12px; }
 .shipment-actions .planner-launch { margin-block-start: 0; }
+
+.eta-review { margin-block-end: 20px; }
+.eta-review h2 { display: flex; align-items: center; gap: 8px; }
+.eta-review-list { margin: 0; padding: 0; list-style: none; }
+.eta-review-list li {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px; border-block-start: 1px solid var(--line); padding: 14px 20px;
+}
+.eta-review-list li p { margin: 5px 0 0; }
+.eta-review-list li p:last-child { color: var(--muted); font-size: .9rem; }
+.eta-review-list .shipment-actions { margin: 0; }
+@media (max-width: 640px) {
+  .eta-review-list li { padding: 14px 15px; }
+}
+
+.documents-urgent { background: #fbe7e5; color: #8d251f; }
+.shipment-documents { display: grid; gap: 12px; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.shipment-documents legend { padding-inline: 4px; font-weight: 700; }
+.shipment-documents label { display: flex; align-items: center; gap: 8px; }
+.shipment-documents input[type="checkbox"] { width: 18px; min-height: 18px; margin: 0; accent-color: var(--accent); }
+.shipment-documents p { color: var(--muted); font-size: .9rem; margin: 0; }
+
+.fund-summary { margin-block-start: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.fund-summary h3 { margin: 0; font-size: 1rem; }
+.fund-summary p { margin: 8px 0 0; color: var(--muted); font-size: .9rem; }
+.fund-summary dl { margin-block-start: 8px; }
+.fund-summary dl div { grid-template-columns: minmax(0, 1fr) auto; padding-block: 8px; }
+.fund-summary dd { text-align: end; overflow-wrap: anywhere; }

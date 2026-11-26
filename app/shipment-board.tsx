@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Anchor, CalendarClock, ChevronDown, CircleCheck, Container, Search, Ship, X } from "lucide-react";
 import { InspectionPlanner } from "./inspection-planner";
-import { clearanceStates, demoShipments, formatShipmentDate, isDelivered, shipmentClearance, shipmentStates, type Shipment } from "./shipments";
+import { EstimatedFundSummary } from "./estimated-fund-summary";
+import { nextCalendarDay } from "./inspection-plan";
+import { arrivalStopDetails, qatarCalendarDay } from "./arrival-review";
+import { NeedsAttention } from "./needs-attention";
+import { clearanceStates, demoShipments, formatShipmentDate, isDelivered, shipmentCanReceived, shipmentClearance, shipmentStates, type ArrivalStop, type Shipment } from "./shipments";
 import { ShipmentArrival, ShipmentArrivalForm } from "./shipment-arrival";
 import { ShipmentEdit } from "./shipment-edit";
 
@@ -15,8 +19,11 @@ export function ShipmentBoard() {
   const [query, setQuery] = useState("");
   const [selectedState, setSelectedState] = useState<Shipment["state"] | "all">("all");
   const [selectedShipment, setSelectedShipment] = useState<Shipment | null>(null);
-  const [dialogPage, setDialogPage] = useState<"details" | "eta" | "planner" | "edit">("details");
+  const [dialogPage, setDialogPage] = useState<"details" | "eta" | "planner" | "edit" | "record">("details");
   const [shipmentChanges, setShipmentChanges] = useState<Record<string, Partial<Shipment>>>({});
+  const [selectedStop, setSelectedStop] = useState<ArrivalStop>("destination");
+  const [today, setToday] = useState("");
+  const [reviewMessage, setReviewMessage] = useState("");
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -27,6 +34,17 @@ export function ShipmentBoard() {
     } catch {
       // The demo still works when browser storage is unavailable.
     }
+  }, []);
+
+  useEffect(() => {
+    const refreshDate = () => setToday(qatarCalendarDay());
+    refreshDate();
+    const timer = window.setInterval(refreshDate, 30_000);
+    window.addEventListener("focus", refreshDate);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshDate);
+    };
   }, []);
 
   const shipments = demoShipments.map((shipment) => ({
@@ -48,25 +66,54 @@ export function ShipmentBoard() {
   }, [selectedShipment]);
 
   function openShipment(shipment: Shipment, editEta = false) {
+    setSelectedStop("destination");
     setDialogPage(editEta ? "eta" : "details");
     setSelectedShipment(shipment);
   }
 
-  function saveShipment(changes: Partial<Shipment>) {
-    if (!selectedShipment) return;
-    const reference = selectedShipment.reference;
-    const next = { ...shipmentChanges, [reference]: { ...shipmentChanges[reference], ...changes } };
+  function persistShipment(shipment: Shipment, changes: Partial<Shipment>) {
+    const reference = shipment.reference;
+    const updatedShipment = { ...shipment, ...changes };
+    const etaReminders = { ...updatedShipment.etaReminders };
+    for (const stop of ["destination", "intermediate"] as const) {
+      const previous = arrivalStopDetails(shipment, stop);
+      const updated = arrivalStopDetails(updatedShipment, stop);
+      if (updated?.eta !== previous?.eta || updated?.port !== previous?.port || updated?.arrivedOn) {
+        delete etaReminders[stop];
+      }
+    }
+    const next = { ...shipmentChanges, [reference]: { ...shipmentChanges[reference], ...changes, etaReminders } };
     setShipmentChanges(next);
     try {
       localStorage.setItem(shipmentStorageKey, JSON.stringify(next));
     } catch {
       // Keep the update for the current session.
     }
+  }
+
+  function saveShipment(changes: Partial<Shipment>) {
+    if (!selectedShipment) return;
+    persistShipment(selectedShipment, changes);
     dialogRef.current?.close();
   }
 
+  function reviewArrival(shipment: Shipment, stop: ArrivalStop, action: "update" | "record" | "remind") {
+    setReviewMessage("");
+    if (action === "remind") {
+      const details = arrivalStopDetails(shipment, stop);
+      if (!details) return;
+      const remindOn = nextCalendarDay(qatarCalendarDay());
+      persistShipment(shipment, { etaReminders: { ...shipment.etaReminders, [stop]: { eta: details.eta, port: details.port, remindOn } } });
+      setReviewMessage(`${shipment.reference} · ${details.port} reminder set for ${formatShipmentDate(remindOn)}.`);
+      return;
+    }
+    setSelectedStop(stop);
+    setDialogPage(action === "record" ? "record" : "eta");
+    setSelectedShipment(shipment);
+  }
+
   const selectedClearance = selectedShipment && shipmentClearance(selectedShipment);
-  const dialogTitle = { details: "Shipment", eta: "Edit ETA", planner: "Inspection Planner", edit: "Edit Shipment" }[dialogPage];
+  const dialogTitle = { details: "Shipment", eta: "Edit ETA", planner: "Inspection Planner", edit: "Edit Shipment", record: "Record Arrival" }[dialogPage];
 
   return (
     <>
@@ -95,6 +142,11 @@ export function ShipmentBoard() {
             );
           })}
         </div>
+        {today && <NeedsAttention shipments={shipments} today={today} message={reviewMessage} onAction={reviewArrival}
+          onReceiveDocuments={(shipment) => {
+            persistShipment(shipment, { originalDocumentsReceived: true });
+            setReviewMessage(`${shipment.reference} · Original documents marked as received.`);
+          }} />}
         <section className="manifest" aria-labelledby="manifest-title">
           <div className="manifest-head">
             <div>
@@ -174,8 +226,28 @@ export function ShipmentBoard() {
               onClick={() => dialogRef.current?.close()}><X size={22} aria-hidden="true" /></button>
           </div>
           {dialogPage === "eta" && (
-            <ShipmentArrivalForm shipment={selectedShipment} onSave={saveShipment}
+            <ShipmentArrivalForm shipment={selectedShipment} focusStop={selectedStop} onSave={saveShipment}
               onCancel={() => dialogRef.current?.close()} />
+          )}
+          {dialogPage === "record" && (
+            <form className="arrival-form" onSubmit={(event) => {
+              event.preventDefault();
+              const arrivedOn = String(new FormData(event.currentTarget).get("arrivedOn") ?? "");
+              if (!arrivedOn || arrivedOn > qatarCalendarDay()) return;
+              if (selectedStop === "intermediate" && selectedShipment.connection) {
+                saveShipment({ connection: { ...selectedShipment.connection, arrivedOn } });
+              } else if (selectedStop === "destination") {
+                saveShipment({ arrivedOn, state: "arrived" });
+              }
+            }}>
+              <label>Actual arrival at {arrivalStopDetails(selectedShipment, selectedStop)?.port}
+                <input name="arrivedOn" type="date" required defaultValue={today} max={today} autoFocus />
+              </label>
+              <div className="arrival-actions">
+                <button type="button" className="detail-button" onClick={() => dialogRef.current?.close()}>Cancel</button>
+                <button type="submit" className="detail-button save-eta">Save Arrival</button>
+              </div>
+            </form>
           )}
           {dialogPage === "edit" && (
             <ShipmentEdit shipment={selectedShipment} onSave={saveShipment} onCancel={() => setDialogPage("details")} />
@@ -189,11 +261,18 @@ export function ShipmentBoard() {
                 <div><dt>Route</dt><dd>{selectedShipment.origin} / {selectedShipment.destination}</dd></div>
                 <div><dt>Carrier</dt><dd><bdi>{selectedShipment.carrier}</bdi></dd></div>
                 <div><dt>Status</dt><dd>{shipmentStates[selectedShipment.state]}</dd></div>
+                <div><dt>Original Documents</dt><dd>{selectedShipment.originalDocumentsReceived ? "Received" : "Not received"}</dd></div>
+                <div><dt>CAN</dt><dd>{shipmentCanReceived(selectedShipment) ? "Received" : "Not received"}</dd></div>
+                {selectedShipment.arrivedOn && <div><dt>Actual arrival</dt><dd>{formatShipmentDate(selectedShipment.arrivedOn)}</dd></div>}
+                {selectedShipment.connection?.arrivedOn && (
+                  <div><dt>Arrival at {selectedShipment.connection.port}</dt><dd>{formatShipmentDate(selectedShipment.connection.arrivedOn)}</dd></div>
+                )}
                 {selectedClearance && <>
                   <div><dt>Discharged</dt><dd>{formatShipmentDate(selectedShipment.dischargedOn!)}</dd></div>
                   <div><dt>Clearance</dt><dd>{clearanceStates[selectedClearance]}</dd></div>
                 </>}
               </dl>
+              {selectedShipment.invoiceAmountUsd != null && <EstimatedFundSummary inputs={selectedShipment} />}
               <div className="shipment-actions">
                 <button type="button" className="detail-button save-eta" onClick={() => setDialogPage("edit")}>Edit Shipment</button>
                 {!isDelivered(selectedShipment.state) &&

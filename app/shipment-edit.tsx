@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { qatarCalendarDay } from "./arrival-review";
+import { EstimatedFundSummary } from "./estimated-fund-summary";
 import { readArrivalPlan, ShipmentArrivalFields } from "./shipment-arrival";
-import { clearanceStates, isDelivered, isDischarged, shipmentClearance, shipmentStates, type Shipment } from "./shipments";
+import { clearanceImpliesCanReceived, clearanceStates, isDelivered, isDischarged, shipmentCanReceived, shipmentClearance, shipmentModes, shipmentStates, type Shipment } from "./shipments";
 
 type EditProps = {
   shipment: Shipment;
@@ -12,17 +14,42 @@ type EditProps = {
 
 export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
   const [state, setState] = useState(shipment.state);
+  const [arrivedOn, setArrivedOn] = useState(shipment.arrivedOn ?? "");
   const [dischargedOn, setDischargedOn] = useState(shipment.dischargedOn ?? "");
   const [destinationCountry, setDestinationCountry] = useState(shipment.destinationCountry);
   const [clearance, setClearance] = useState(shipmentClearance(shipment) ?? "pending");
+  const [canReceived, setCanReceived] = useState(shipmentCanReceived(shipment));
   const [error, setError] = useState("");
+  const [estimateFields, setEstimateFields] = useState({
+    cargo: shipment.cargo,
+    shipmentMode: shipment.shipmentMode ?? "Container",
+    invoiceAmountUsd: String(shipment.invoiceAmountUsd ?? ""),
+    cargoQuantity: String(shipment.cargoQuantity ?? ""),
+    freightUnits: String(shipment.freightUnits ?? ""),
+    twenty: String(shipment.containerCounts?.twenty ?? ""),
+    forty: String(shipment.containerCounts?.forty ?? ""),
+  });
   const showClearance = Boolean(dischargedOn) && isDischarged(state);
+  const savedClearance = showClearance ? (isDelivered(state) ? "cleared" : clearance) : undefined;
+  const autoCanReceived = clearanceImpliesCanReceived(savedClearance);
+  const { cargo, shipmentMode, invoiceAmountUsd, cargoQuantity, freightUnits, twenty, forty } = estimateFields;
+  const estimate = {
+    cargo, shipmentMode,
+    invoiceAmountUsd: invoiceAmountUsd ? Number(invoiceAmountUsd) : null,
+    cargoQuantity: cargoQuantity ? Number(cargoQuantity) : null,
+    freightUnits: freightUnits ? Number(freightUnits) : null,
+    containerCounts: twenty || forty ? { twenty: Number(twenty), forty: Number(forty) } : null,
+  };
+
+  function setEstimateField<Key extends keyof typeof estimateFields>(field: Key, value: (typeof estimateFields)[Key]) {
+    setEstimateFields((current) => ({ ...current, [field]: value }));
+  }
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const read = (name: string) => String(form.get(name) ?? "").trim();
-    const arrival = readArrivalPlan(form);
+    const arrival = readArrivalPlan(form, shipment);
     if (!arrival) {
       setError("Enter the intermediate port name.");
       return;
@@ -36,23 +63,23 @@ export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
       return;
     }
 
-    const twenty = read("twenty");
-    const forty = read("forty");
     onSave({
-      ...shipment, ...arrival,
-      cargo: read("cargo"), origin, destination, carrier, destinationCountry, state, dischargedOn,
-      clearance: showClearance ? (isDelivered(state) ? "cleared" : clearance) : undefined,
-      containerCounts: twenty || forty ? { twenty: Number(twenty), forty: Number(forty) } : null,
+      ...shipment, ...arrival, ...estimate,
+      origin, destination, carrier, destinationCountry, state, arrivedOn, dischargedOn,
+      clearance: savedClearance,
+      originalDocumentsReceived: form.has("originalDocumentsReceived"),
+      canReceived: canReceived || autoCanReceived,
     });
   }
 
   return (
     <form className="arrival-form" onSubmit={save}>
-      <ShipmentArrivalFields shipment={{ ...shipment, destinationCountry }} autoFocus />
+      <ShipmentArrivalFields shipment={{ ...shipment, destinationCountry }} />
       <label>Shipment status
         <select value={state} onChange={(event) => {
           const next = event.target.value as Shipment["state"];
           setState(next);
+          if (next === "transit") setArrivedOn("");
           if (!isDischarged(next)) {
             setDischargedOn("");
             setClearance("pending");
@@ -60,6 +87,16 @@ export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
         }}>
           {Object.entries(shipmentStates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
+      </label>
+      <label>Actual destination arrival
+        <input type="date" value={arrivedOn} max={qatarCalendarDay()} onChange={(event) => {
+          const date = event.target.value;
+          setArrivedOn(date);
+          if (date && state === "transit") setState("arrived");
+        }} />
+      </label>
+      <label>Actual intermediate port arrival
+        <input type="date" name="portArrival" max={qatarCalendarDay()} defaultValue={shipment.connection?.arrivedOn} />
       </label>
       <label>Actual discharge date
         <input type="date" value={dischargedOn} required={isDischarged(state)} onChange={(event) => {
@@ -77,11 +114,33 @@ export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
           </select>
         </label>
       )}
+      <fieldset className="shipment-documents">
+        <legend>Shipping Documents</legend>
+        <label>
+          <input type="checkbox" name="originalDocumentsReceived" defaultChecked={shipment.originalDocumentsReceived} />
+          Original Documents Received
+        </label>
+        <label>
+          <input type="checkbox" checked={canReceived || autoCanReceived} disabled={autoCanReceived}
+            onChange={(event) => setCanReceived(event.target.checked)} />
+          CAN Received
+        </label>
+        {autoCanReceived && <p>Marked as received because clearance has started.</p>}
+      </fieldset>
       <label>Cargo type
-        <select name="cargo" defaultValue={shipment.cargo}>
+        <select value={cargo} onChange={(event) => setEstimateField("cargo", event.target.value)}>
           <option>Vehicles</option>
           <option>Spare Parts</option>
         </select>
+      </label>
+      <label>Shipment mode
+        <select value={shipmentMode} onChange={(event) => setEstimateField("shipmentMode", event.target.value as typeof shipmentMode)}>
+          {shipmentModes.map((mode) => <option key={mode}>{mode}</option>)}
+        </select>
+      </label>
+      <label>{cargo === "Vehicles" ? "Vehicle quantity" : "Package count (PKG)"}
+        <input type="number" min="1" step="1" value={cargoQuantity}
+          onChange={(event) => setEstimateField("cargoQuantity", event.target.value)} />
       </label>
       <label>Origin port<input name="origin" defaultValue={shipment.origin} required /></label>
       <label>Destination port<input name="destination" defaultValue={shipment.destination} required /></label>
@@ -91,9 +150,23 @@ export function ShipmentEdit({ shipment, onSave, onCancel }: EditProps) {
       </label>
       <label>Carrier<input name="carrier" defaultValue={shipment.carrier} required /></label>
       <div className="planner-inputs">
-        <label>20 ft containers<input name="twenty" type="number" min="0" step="1" defaultValue={shipment.containerCounts?.twenty} /></label>
-        <label>40 ft containers<input name="forty" type="number" min="0" step="1" defaultValue={shipment.containerCounts?.forty} /></label>
+        <label>20 ft containers<input type="number" min="0" step="1" value={twenty}
+          onChange={(event) => setEstimateField("twenty", event.target.value)} /></label>
+        <label>40 ft containers<input type="number" min="0" step="1" value={forty}
+          onChange={(event) => setEstimateField("forty", event.target.value)} /></label>
       </div>
+      {shipmentMode !== "RORO" && (
+        <label>{shipmentMode === "LCL" ? "Chargeable freight units" : "Container count"}
+          <input type="number" min="1" step="1" value={freightUnits}
+            placeholder={shipmentMode === "LCL" ? "Default: 1" : "From 20 ft and 40 ft counts"}
+            onChange={(event) => setEstimateField("freightUnits", event.target.value)} />
+        </label>
+      )}
+      <label>Invoice total (USD)
+        <input type="number" min="0.01" step="0.01" value={invoiceAmountUsd}
+          onChange={(event) => setEstimateField("invoiceAmountUsd", event.target.value)} />
+      </label>
+      <EstimatedFundSummary inputs={estimate} />
       {error && <p className="arrival-error" role="alert">{error}</p>}
       <div className="arrival-actions">
         <button className="detail-button" type="button" onClick={onCancel}>Cancel</button>

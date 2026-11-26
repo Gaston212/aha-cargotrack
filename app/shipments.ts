@@ -20,8 +20,13 @@ export type ArrivalPlan = {
   connection?: {
     port: string;
     eta: string;
+    arrivedOn?: string;
   } | null;
 };
+
+export type ArrivalStop = "destination" | "intermediate";
+
+export const shipmentModes = ["Container", "RORO", "LCL"] as const;
 
 export type Shipment = ArrivalPlan & {
   reference: string;
@@ -30,9 +35,17 @@ export type Shipment = ArrivalPlan & {
   destination: string;
   carrier: string;
   destinationCountry: string;
+  arrivedOn?: string;
+  etaReminders?: Partial<Record<ArrivalStop, { eta: string; port: string; remindOn: string }>>;
   dischargedOn?: string;
   clearance?: keyof typeof clearanceStates;
+  originalDocumentsReceived?: boolean;
+  canReceived?: boolean;
   containerCounts?: ContainerCounts | null;
+  shipmentMode?: (typeof shipmentModes)[number];
+  cargoQuantity?: number | null;
+  freightUnits?: number | null;
+  invoiceAmountUsd?: number | null;
   state: keyof typeof shipmentStates;
 };
 
@@ -72,4 +85,12 @@ export function isDischarged(state: Shipment["state"]) {
 export function shipmentClearance(shipment: Shipment) {
   if (!shipment.dischargedOn || !isDischarged(shipment.state)) return undefined;
   return isDelivered(shipment.state) ? "cleared" : shipment.clearance ?? "pending";
+}
+
+export function clearanceImpliesCanReceived(clearance: Shipment["clearance"]) {
+  return clearance === "active" || clearance === "cleared";
+}
+
+export function shipmentCanReceived(shipment: Shipment) {
+  return Boolean(shipment.canReceived) || clearanceImpliesCanReceived(shipmentClearance(shipment));
 }
