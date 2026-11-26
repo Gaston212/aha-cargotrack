@@ -3,26 +3,27 @@
 import { useEffect, useRef, useState } from "react";
 import { Anchor, CalendarClock, ChevronDown, CircleCheck, Container, Search, Ship, X } from "lucide-react";
 import { InspectionPlanner } from "./inspection-planner";
-import { demoShipments, shipmentStates, type ArrivalPlan, type Shipment } from "./shipments";
+import { clearanceStates, demoShipments, formatShipmentDate, isDelivered, shipmentClearance, shipmentStates, type Shipment } from "./shipments";
 import { ShipmentArrival, ShipmentArrivalForm } from "./shipment-arrival";
+import { ShipmentEdit } from "./shipment-edit";
 
 const states = Object.keys(shipmentStates) as Shipment["state"][];
-const stateIcons = { transit: Ship, port: Container, delivered: CircleCheck };
-const arrivalStorageKey = "aha-cargotrack-demo-arrivals";
+const stateIcons = { transit: Ship, arrived: Ship, berthed: Anchor, port: Container, delivered: CircleCheck, closed: CircleCheck };
+const shipmentStorageKey = "aha-cargotrack-demo-arrivals";
 
 export function ShipmentBoard() {
   const [query, setQuery] = useState("");
   const [selectedState, setSelectedState] = useState<Shipment["state"] | "all">("all");
   const [selectedShipment, setSelectedShipment] = useState<Shipment | null>(null);
-  const [dialogPage, setDialogPage] = useState<"details" | "eta" | "planner">("details");
-  const [arrivalChanges, setArrivalChanges] = useState<Record<string, ArrivalPlan>>({});
+  const [dialogPage, setDialogPage] = useState<"details" | "eta" | "planner" | "edit">("details");
+  const [shipmentChanges, setShipmentChanges] = useState<Record<string, Partial<Shipment>>>({});
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(arrivalStorageKey);
+      const saved = localStorage.getItem(shipmentStorageKey);
       const plans = saved ? JSON.parse(saved) : null;
-      if (plans && typeof plans === "object" && !Array.isArray(plans)) setArrivalChanges(plans);
+      if (plans && typeof plans === "object" && !Array.isArray(plans)) setShipmentChanges(plans);
     } catch {
       // The demo still works when browser storage is unavailable.
     }
@@ -30,7 +31,7 @@ export function ShipmentBoard() {
 
   const shipments = demoShipments.map((shipment) => ({
     ...shipment,
-    ...arrivalChanges[shipment.reference],
+    ...shipmentChanges[shipment.reference],
   }));
 
   const needle = query.trim().toLowerCase();
@@ -51,17 +52,21 @@ export function ShipmentBoard() {
     setSelectedShipment(shipment);
   }
 
-  function saveArrival(plan: ArrivalPlan) {
+  function saveShipment(changes: Partial<Shipment>) {
     if (!selectedShipment) return;
-    const next = { ...arrivalChanges, [selectedShipment.reference]: plan };
-    setArrivalChanges(next);
+    const reference = selectedShipment.reference;
+    const next = { ...shipmentChanges, [reference]: { ...shipmentChanges[reference], ...changes } };
+    setShipmentChanges(next);
     try {
-      localStorage.setItem(arrivalStorageKey, JSON.stringify(next));
+      localStorage.setItem(shipmentStorageKey, JSON.stringify(next));
     } catch {
       // Keep the update for the current session.
     }
     dialogRef.current?.close();
   }
+
+  const selectedClearance = selectedShipment && shipmentClearance(selectedShipment);
+  const dialogTitle = { details: "Shipment", eta: "Edit ETA", planner: "Inspection Planner", edit: "Edit Shipment" }[dialogPage];
 
   return (
     <>
@@ -85,7 +90,7 @@ export function ShipmentBoard() {
                 onClick={() => setSelectedState((current) => current === state ? "all" : state)}>
                 <span className={`summary-icon ${state}`}><Icon size={23} aria-hidden="true" /></span>
                 <span>{shipmentStates[state]}</span>
-                <strong>{demoShipments.filter((shipment) => shipment.state === state).length}</strong>
+                <strong>{shipments.filter((shipment) => shipment.state === state).length}</strong>
               </button>
             );
           })}
@@ -164,13 +169,16 @@ export function ShipmentBoard() {
         aria-labelledby="detail-title" onClose={() => setSelectedShipment(null)}>
         {selectedShipment && <>
           <div className="detail-head">
-            <h2 id="detail-title">{dialogPage === "planner" ? "Inspection Planner" : dialogPage === "eta" ? "Edit ETA" : "Shipment"} <bdi>{selectedShipment.reference}</bdi></h2>
+            <h2 id="detail-title">{dialogTitle} <bdi>{selectedShipment.reference}</bdi></h2>
             <button type="button" className="icon-button" aria-label="Close details"
               onClick={() => dialogRef.current?.close()}><X size={22} aria-hidden="true" /></button>
           </div>
           {dialogPage === "eta" && (
-            <ShipmentArrivalForm shipment={selectedShipment} onSave={saveArrival}
+            <ShipmentArrivalForm shipment={selectedShipment} onSave={saveShipment}
               onCancel={() => dialogRef.current?.close()} />
+          )}
+          {dialogPage === "edit" && (
+            <ShipmentEdit shipment={selectedShipment} onSave={saveShipment} onCancel={() => setDialogPage("details")} />
           )}
           {dialogPage === "planner" && <InspectionPlanner shipment={selectedShipment} />}
           {dialogPage === "details" && (
@@ -181,12 +189,20 @@ export function ShipmentBoard() {
                 <div><dt>Route</dt><dd>{selectedShipment.origin} / {selectedShipment.destination}</dd></div>
                 <div><dt>Carrier</dt><dd><bdi>{selectedShipment.carrier}</bdi></dd></div>
                 <div><dt>Status</dt><dd>{shipmentStates[selectedShipment.state]}</dd></div>
+                {selectedClearance && <>
+                  <div><dt>Discharged</dt><dd>{formatShipmentDate(selectedShipment.dischargedOn!)}</dd></div>
+                  <div><dt>Clearance</dt><dd>{clearanceStates[selectedClearance]}</dd></div>
+                </>}
               </dl>
-              {selectedShipment.destinationCountry === "QA" && selectedShipment.destination === "Hamad Port" && (
-                <button type="button" className="detail-button planner-launch" onClick={() => setDialogPage("planner")}>
-                  <CalendarClock size={18} aria-hidden="true" /> Inspection Planner
-                </button>
-              )}
+              <div className="shipment-actions">
+                <button type="button" className="detail-button save-eta" onClick={() => setDialogPage("edit")}>Edit Shipment</button>
+                {!isDelivered(selectedShipment.state) &&
+                  selectedShipment.destinationCountry === "QA" && selectedShipment.destination.trim().toLowerCase() === "hamad port" && (
+                    <button type="button" className="detail-button planner-launch" onClick={() => setDialogPage("planner")}>
+                      <CalendarClock size={18} aria-hidden="true" /> Inspection Planner
+                    </button>
+                )}
+              </div>
             </>
           )}
         </>}

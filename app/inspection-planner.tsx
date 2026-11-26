@@ -6,7 +6,6 @@ import { buildInspectionPlan, nextCalendarDay, type ContainerCounts } from "./in
 import { formatShipmentDate, type Shipment } from "./shipments";
 
 const money = new Intl.NumberFormat("en-QA", { style: "currency", currency: "QAR", maximumFractionDigits: 0 });
-const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
 
 export function InspectionPlanner({ shipment }: { shipment: Shipment }) {
   const [dischargedOn, setDischargedOn] = useState(shipment.dischargedOn ?? "");
@@ -89,7 +88,7 @@ export function InspectionPlanner({ shipment }: { shipment: Shipment }) {
               <p className="planner-note">Default loading prioritises 40 ft containers. Use <strong>Edit day</strong> to set a different size mix or capacity.</p>
               <ul className="planner-days" aria-label="Daily inspection schedule">
                 {plan.days.map((day) => {
-                  const dayName = `${weekday.format(new Date(day.date))} · ${formatShipmentDate(day.date)}`;
+                  const dayName = formatShipmentDate(day.date);
                   return (
                     <li key={day.date} className="planner-day">
                       <div className="planner-day-top">

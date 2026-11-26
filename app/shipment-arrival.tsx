@@ -8,6 +8,32 @@ function arrivalLabel(shipment: Shipment) {
   return shipment.destinationCountry === "QA" ? "Qatar ETA" : "Destination ETA";
 }
 
+export function readArrivalPlan(form: FormData): ArrivalPlan | null {
+  const port = String(form.get("port") ?? "").trim();
+  const portEta = String(form.get("portEta") ?? "");
+  if (portEta && !port) return null;
+  return {
+    eta: String(form.get("eta") ?? ""),
+    connection: port ? { port, eta: portEta } : null,
+  };
+}
+
+export function ShipmentArrivalFields({ shipment, autoFocus = false }: { shipment: Shipment; autoFocus?: boolean }) {
+  return (
+    <>
+      <label>{arrivalLabel(shipment)}
+        <input type="date" name="eta" defaultValue={shipment.eta} autoFocus={autoFocus} />
+      </label>
+      <label>Intermediate port
+        <input name="port" type="text" defaultValue={shipment.connection?.port} placeholder="e.g. Khalifa Port" maxLength={100} />
+      </label>
+      <label>Intermediate port ETA
+        <input name="portEta" type="date" defaultValue={shipment.connection?.eta} />
+      </label>
+    </>
+  );
+}
+
 export function ShipmentArrival({ shipment, onEdit }: { shipment: Shipment; onEdit?: () => void }) {
   const label = arrivalLabel(shipment);
   const arrival = shipment.eta ? formatShipmentDate(shipment.eta) : `${label} pending`;
@@ -39,34 +65,21 @@ export function ShipmentArrivalForm({
   onCancel: () => void;
 }) {
   const [error, setError] = useState("");
-  const connection = shipment.connection;
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const read = (name: string) => String(form.get(name) ?? "").trim();
-    const eta = read("eta");
-    const port = read("port");
-    const portEta = read("portEta");
-    if (portEta && !port) {
+    const arrival = readArrivalPlan(new FormData(event.currentTarget));
+    if (!arrival) {
       setError("Enter the intermediate port name.");
       return;
     }
 
-    onSave({ eta, connection: port ? { port, eta: portEta } : null });
+    onSave(arrival);
   }
 
   return (
     <form className="arrival-form" onSubmit={save}>
-      <label>{arrivalLabel(shipment)}
-        <input type="date" name="eta" defaultValue={shipment.eta} autoFocus />
-      </label>
-      <label>Intermediate port
-        <input name="port" type="text" defaultValue={connection?.port} placeholder="e.g. Khalifa Port" maxLength={100} />
-      </label>
-      <label>Intermediate port ETA
-        <input name="portEta" type="date" defaultValue={connection?.eta} />
-      </label>
+      <ShipmentArrivalFields shipment={shipment} autoFocus />
       {error && <p className="arrival-error" role="alert">{error}</p>}
       <div className="arrival-actions">
         <button className="detail-button" type="button" onClick={onCancel}>Cancel</button>

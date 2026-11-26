@@ -180,3 +180,10 @@ dialog[open] { animation: reveal-details 170ms ease-out; }
   .planner-inputs, .planner-results, .planner-day-edit { gap: 8px; }
   .planner-results > div, .planner-day { padding: 9px; }
 }
+
+.arrived, .berthed { background: #e6effc; color: #154d8d; }
+.closed { background: #def3e9; color: #155d49; }
+.status { white-space: normal; }
+.arrival-form select { min-height: 44px; padding-inline: 10px; border-color: #bfcdd7; }
+.shipment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: 12px; }
+.shipment-actions .planner-launch { margin-block-start: 0; }
