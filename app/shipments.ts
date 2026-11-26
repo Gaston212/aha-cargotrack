@@ -1,4 +1,5 @@
 import type { ContainerCounts } from "./inspection-plan";
+import type { VehicleModel } from "./vehicle-models";
 
 export const shipmentStates = {
   transit: "In Transit",
@@ -34,15 +35,27 @@ export type Shipment = ArrivalPlan & {
   cargo: string;
   brand?: string;
   model?: string;
+  vehicleModels?: VehicleModel[];
   origin: string;
   destination: string;
   carrier: string;
+  shippingLine?: string;
+  vesselImo?: string;
   billOfLading?: string;
   bookingReference?: string;
+  entryStatus?: "draft" | "confirmed";
+  landViaOman?: boolean;
+  containerNumbers?: string[];
+  vinNumbers?: string[];
+  invoiceItems?: { number: string; amountUsd: number | null }[];
+  notes?: string;
   destinationCountry: string;
   arrivedOn?: string;
   etaReminders?: Partial<Record<ArrivalStop, { eta: string; port: string; remindOn: string }>>;
   dischargedOn?: string;
+  clearedOn?: string;
+  deliveredOn?: string;
+  closedOn?: string;
   clearance?: keyof typeof clearanceStates;
   originalDocumentsReceived?: boolean;
   canReceived?: boolean;
@@ -53,6 +66,12 @@ export type Shipment = ArrivalPlan & {
   invoiceAmountUsd?: number | null;
   state: keyof typeof shipmentStates;
 };
+
+export type ShipmentSnapshot = Omit<Shipment, "reference">;
+
+export function shipmentIsDraft(shipment: Shipment) {
+  return shipment.entryStatus === "draft" || (!shipment.entryStatus && Boolean(shipment.draftReference));
+}
 
 export const demoShipments: Shipment[] = [
   { reference: "AHA-1042", cargo: "Vehicles", brand: "JAC", model: "T8", cargoQuantity: 12, freightUnits: 2, origin: "Shanghai", destination: "Hamad Port", destinationCountry: "QA", carrier: "COSCO", eta: "2026-12-08", state: "transit" },
@@ -69,9 +88,13 @@ export function shipmentContainerCount(shipment: Pick<Shipment, "freightUnits" |
 }
 
 export function shipmentTitle(shipment: Shipment) {
-  if (shipment.draftReference && !shipment.brand && !shipment.model && !shipment.cargoQuantity) return shipment.draftReference;
+  if (shipmentIsDraft(shipment) && !shipment.brand && !shipment.model && !shipment.cargoQuantity) {
+    const hint = shipment.billOfLading || shipment.bookingReference || shipment.draftReference || shipment.carrier;
+    if (hint) return hint;
+  }
   const brand = shipment.brand?.trim();
-  const model = shipment.model?.trim();
+  const model = shipment.vehicleModels?.length
+    ? shipment.vehicleModels.map((entry) => entry.model).join(" + ") : shipment.model?.trim();
   const quantity = shipment.cargoQuantity;
   const mode = shipment.shipmentMode ?? "Container";
   const containers = shipmentContainerCount(shipment);

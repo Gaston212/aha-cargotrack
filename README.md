@@ -21,6 +21,14 @@ Without Supabase configuration, the dashboard runs in demo mode with sample reco
 
 With both variables configured, the dashboard requires an approved account. Admins can create shipment drafts and edit saved shipments. Demo records stay in the demo workspace.
 
+The `workspace_settings_and_cheques` migration adds shared Manage Inputs and Cheque Tracking data and creates a private bucket for shipment originals. Apply it to an existing CargoTrack project before attaching originals or editing shared lists and cheques.
+
+## Create a shipment
+
+Open **Shipments → New Shipment**. Enter cargo and arrival data, or upload the bill of lading, invoice or VIN list. Review the extracted fields before applying them. PDF and OCR files are processed on the device. Once the shipment is saved, Supabase stores the originals privately. The browser keeps the unfinished form and queued originals for the signed-in account on that device.
+
+**Save Draft** saves a shipment with the details entered so far. **Save Shipment** requires the cargo type, brand and quantity, plus the model for a vehicle shipment. Continue a saved draft from its details and select **Confirm Shipment** when it is ready. ETA alerts apply to both.
+
 `GET /api/health/supabase` checks whether the configured Supabase Auth API responds. It returns only a connection status.
 
 ### Manage invite codes

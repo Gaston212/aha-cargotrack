@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { ShipmentBoard } from "./shipment-board";
 import type { Shipment } from "./shipments";
+import type { WorkspaceRecord } from "./workspace-records";
 
 type ShipmentRow = {
   reference: string;
@@ -24,6 +25,12 @@ type Database = {
         Row: ShipmentRow & { id: number };
         Insert: { snapshot: ShipmentRow["snapshot"] };
         Update: { snapshot: ShipmentRow["snapshot"] };
+        Relationships: [];
+      };
+      workspace_records: {
+        Row: WorkspaceRecord;
+        Insert: never;
+        Update: Pick<WorkspaceRecord, "snapshot">;
         Relationships: [];
       };
     };
@@ -121,9 +128,54 @@ function AuthenticatedWorkspace({ client }: { client: SupabaseClient<Database> }
 
   return <ShipmentBoard key={session.user.id} database={{
     shipments: workspace.rows.map((row) => ({ ...row.snapshot, reference: row.reference })),
+    userId: session.user.id,
     canEdit: workspace.canEdit,
     signOut,
     actionError,
+    username: session.user.email?.split("@")[0] ?? "",
+    uploadAttachment: async (reference, file) => {
+      if (!workspace.canEdit) throw new Error("Admin access required.");
+      if (file.size > 25 * 1024 * 1024) throw new Error("Choose a file of 25 MB or less.");
+      const filename = file.name.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 120);
+      const { error } = await client.storage.from("cargotrack-documents")
+        .upload(`${reference}/${crypto.randomUUID()}_${filename}`, file);
+      if (error) throw new Error("Could not attach the document.");
+    },
+    listAttachments: async (reference) => {
+      const { data, error } = await client.storage.from("cargotrack-documents").list(reference, { limit: 100 });
+      if (error) throw new Error("Could not load the document list.");
+      return data.filter((item) => item.id).map((item) => item.name);
+    },
+    downloadAttachment: async (reference, name) => {
+      const { data, error } = await client.storage.from("cargotrack-documents").download(`${reference}/${name}`);
+      if (error) throw new Error("Could not download the document.");
+      const objectUrl = URL.createObjectURL(data);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = name.slice(name.indexOf("_") + 1);
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
+    },
+    loadRecord: async (name) => {
+      const { data, error } = await client.from("workspace_records").select("name, revision, snapshot").eq("name", name).single();
+      if (error) throw new Error("The workspace records could not be loaded.");
+      return data;
+    },
+    saveRecord: async ({ name, revision, snapshot }) => {
+      const { data, error } = await client.from("workspace_records").update({ snapshot })
+        .eq("name", name).eq("revision", revision).select("name, revision, snapshot").maybeSingle();
+      if (error) throw new Error("The workspace changes could not be saved.");
+      if (!data) throw new Error("Someone updated this list. Reload it before saving again.");
+      return data;
+    },
+    changePassword: async (current, replacement) => {
+      const email = session.user.email;
+      if (!email) throw new Error("This account does not support password changes.");
+      const verification = await client.auth.signInWithPassword({ email, password: current });
+      if (verification.error) throw new Error("The current password could not be verified.");
+      const { error } = await client.auth.updateUser({ password: replacement });
+      if (error) throw new Error(error.message || "Could not change the password.");
+    },
     save: async (shipment) => {
       const { reference, ...snapshot } = shipment;
       const existing = workspace.rows.find((row) => row.reference === reference);
@@ -137,17 +189,20 @@ function AuthenticatedWorkspace({ client }: { client: SupabaseClient<Database> }
         ? { ...current, rows: current.rows.map((row) => row.reference === reference ? data : row) }
         : current);
     },
-    create: async (draftReference) => {
+    create: async (snapshot) => {
       if (!workspace.canEdit) throw new Error("Admin access required.");
-      const snapshot = {
-        draftReference, cargo: "Vehicles", state: "transit", eta: "",
-        origin: "", destination: "Hamad Port", destinationCountry: "QA", carrier: "",
-      } satisfies Omit<Shipment, "reference">;
       const { data, error } = await client.from("shipments").insert({ snapshot })
         .select("reference, revision, snapshot").single();
-      if (error) throw new Error("Could not save the draft. Check your access and try again.");
+      if (error) throw new Error("Could not save the shipment. Check your access and try again.");
       setWorkspace((current) => current.kind === "ready" ? { ...current, rows: [...current.rows, data] } : current);
       return { ...data.snapshot, reference: data.reference };
+    },
+    createMany: async (snapshots) => {
+      if (!workspace.canEdit) throw new Error("Admin access required.");
+      const { data, error } = await client.from("shipments").insert(snapshots.map((snapshot) => ({ snapshot })))
+        .select("reference, revision, snapshot");
+      if (error) throw new Error("Could not import shipments. The workbook was not saved.");
+      setWorkspace((current) => current.kind === "ready" ? { ...current, rows: [...current.rows, ...data] } : current);
     },
   }} />;
 }

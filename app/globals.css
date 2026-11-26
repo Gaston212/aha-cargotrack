@@ -291,3 +291,119 @@ dialog[open] { animation: reveal-details 170ms ease-out; }
 .register-filters > div { display: flex; flex-wrap: wrap; gap: 12px; margin-block-start: 10px; }
 .register-filters label { display: grid; flex: 1 1 130px; gap: 5px; min-width: 0; font-size: .875rem; }
 .register-filters select { max-width: 100%; min-width: 0; }
+
+.workspace-logo { object-fit: contain; background: white; border-radius: 8px; padding: 4px; }
+.operations-layout { grid-template-columns: 224px minmax(0, 1fr); }
+.operations-layout.sidebar-collapsed { grid-template-columns: 62px minmax(0, 1fr); }
+.workspace-sidebar {
+  align-self: start; position: sticky; top: 18px; margin-block: 26px;
+  padding: 8px; border-radius: 14px; background: #102a3c; color: #eef6fc;
+  border: 1px solid #294457; min-width: 0;
+}
+.workspace-sidebar button {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px;
+  min-height: 42px; border-radius: 8px; border: 1px solid transparent; color: inherit; background: transparent;
+  text-align: start;
+}
+.workspace-sidebar button > svg { flex-shrink: 0; }
+.workspace-sidebar button:hover, .workspace-sidebar button[aria-current="page"] { background: #23465b; color: #fff; }
+.workspace-sidebar .operations-nav { padding: 4px 0; gap: 2px; }
+.workspace-sidebar .sidebar-toggle { color: #eaf5fa; justify-content: space-between; font-weight: 700; margin-bottom: 6px; }
+.workspace-sidebar .sidebar-account { font-weight: 700; margin-top: 4px; }
+.sidebar-stats { border-block: 1px solid #345163; margin: 9px 0; padding: 10px 0; }
+.sidebar-stats h2 { font-size: .94rem; padding: 0 10px; color: #c6d9e5; }
+.sidebar-stats button { justify-content: space-between; font-size: .875rem; min-height: 36px; padding-block: 5px; }
+.sidebar-stats strong { font-variant-numeric: tabular-nums; color: #91e2c7; }
+.sidebar-collapsed .workspace-sidebar button { justify-content: center; padding-inline: 6px; }
+.sidebar-collapsed .workspace-sidebar button > span { display: none; }
+
+.register-create { padding: 0 20px 16px; }
+.intake-inline-button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; text-decoration: none; width: fit-content; }
+.intake-form { gap: 18px; }
+.intake-import { background: #e9f5f2; border: 1px solid #c1ded5; border-radius: 12px; padding: 15px; min-width: 0; }
+.intake-import h3 { margin: 0 0 12px; }
+.intake-import-controls, .cheque-tools, .analytics-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.intake-import-controls label, .cheque-tools label, .analytics-controls label { display: grid; gap: 6px; flex: 1 1 135px; min-width: 0; }
+.intake-import-controls select, .intake-import-controls input, .cheque-tools input, .analytics-controls input {
+  width: 100%; min-height: 42px; background: white; color: var(--ink); border: 1px solid #bfcdd7; border-radius: 8px; padding: 9px 11px;
+}
+.intake-import-controls .intake-file {
+  display: flex; align-items: center; justify-content: center; position: relative; text-align: center; overflow: hidden; min-height: 44px;
+  border: 1px solid #aad0c3; background: white; color: var(--accent); border-radius: 8px; padding: 8px;
+}
+.intake-file input[type="file"] { cursor: pointer; position: absolute; inset: 0; width: 100%; opacity: 0; }
+.intake-file:focus-within { outline: 3px solid #168778; outline-offset: 2px; }
+.intake-status { font-size: .9rem; color: var(--muted); margin: 10px 0 0; }
+.intake-review { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid var(--line); background: white; border-radius: 8px; }
+.intake-review label { display: flex; align-items: start; gap: 8px; overflow-wrap: anywhere; }
+.intake-review label small { display: block; font-weight: 400; }
+.intake-section { display: grid; gap: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; min-inline-size: 0; }
+.intake-section legend { font-weight: 700; padding-inline: 6px; }
+.intake-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.intake-invoice { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.intake-invoice label { flex: 1 1 140px; }
+.intake-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.intake-footer { position: sticky; bottom: -1px; background: white; padding-block: 8px; justify-content: flex-end; z-index: 1; }
+.intake-hint { margin: 0; font-weight: 400; color: var(--muted); font-size: .875rem; }
+.intake-managed { display: grid; gap: 6px; }
+.intake-managed button { justify-self: start; min-height: 36px; }
+.arrival-form textarea, .profile-panel input {
+  font: inherit; color: var(--ink); background: white; border: 1px solid #bfcdd7; border-radius: 8px;
+  padding: 9px 10px; min-width: 0; width: 100%;
+}
+.arrival-form .intake-check { display: flex; align-items: center; gap: 8px; }
+.arrival-form .intake-check input, .intake-review input[type="checkbox"] { min-height: 0; width: 1.15em; height: 1.15em; flex-shrink: 0; }
+.portal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.portal-card { display: grid; justify-items: start; gap: 9px; }
+.portal-card h2 { margin: 0; }
+.input-categories, .profile-panel + .profile-panel { margin-top: 15px; }
+.manage-input-row { display: grid; gap: 5px; padding-block: 8px; overflow-wrap: anywhere; }
+.profile-panel { max-width: 560px; }
+.profile-panel select { margin-inline-start: 8px; }
+.analytics-controls p { flex-basis: 100%; margin: 0; }
+.analytics-stat strong { font-size: clamp(1.2rem, 2vw, 1.7rem); overflow-wrap: anywhere; }
+.analytics-bar { display: grid; grid-template-columns: 5.5rem 1fr 2rem; align-items: center; gap: 8px; font-size: .9rem; }
+.analytics-bar meter { width: 100%; height: 22px; }
+.analytics-brand { padding: 7px 0; }
+.analytics-brand + .analytics-brand { border-top: 1px solid var(--line); }
+.analytics-brand ul { padding-left: 14px; }
+
+[data-theme="dark"] { color-scheme: dark; --ink: #e9f2fa; --muted: #b8cad8; --line: #3a5265; --accent: #9ce4ca; }
+[data-theme="dark"] body { background: #122333; }
+[data-theme="dark"] :is(.summary-card,.manifest,.operations-panel,dialog,input,select,textarea,.detail-button,.icon-button,.intake-review,.intake-footer,.intake-file,.search,.arrival-attention) {
+  background: #1a3144; border-color: var(--line); color: var(--ink);
+}
+[data-theme="dark"] :is(thead,.intake-import,.intake-section,.status-filter) { background: #213c4e; border-color: var(--line); }
+[data-theme="dark"] :is(.operations-row:hover,.summary-card:hover,.detail-button:hover,.arrival-button:hover) { background: #2a4658; }
+[data-theme="dark"] .save-eta { background: #17685c; color: #fff; }
+
+@media (max-width: 68rem) {
+  .workspace-sidebar { position: relative; top: 0; margin: 14px 0 0; }
+  .workspace-sidebar .operations-nav { flex-wrap: wrap; }
+  .workspace-sidebar .operations-nav button { flex: 1 1 136px; }
+  .workspace-sidebar .sidebar-stats { display: flex; flex-wrap: wrap; align-items: center; }
+  .workspace-sidebar .sidebar-stats button { width: auto; gap: 10px; }
+  .workspace-sidebar .sidebar-account { width: auto; }
+  .sidebar-collapsed .workspace-sidebar .operations-nav button { flex: 0 0 42px; }
+  .sidebar-collapsed .workspace-sidebar .sidebar-toggle { width: 42px; }
+}
+@media (max-width: 43rem) {
+  .portal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .intake-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 30rem) {
+  .portal-grid { grid-template-columns: minmax(0, 1fr); }
+  .intake-footer { justify-content: flex-start; }
+}
+
+.intake-originals { list-style: none; margin: 8px 0 0; padding: 0; }
+.intake-originals li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-block: 5px; overflow-wrap: anywhere; }
+.shipment-file-list { display: grid; justify-items: start; gap: 8px; padding-block: 12px; border-top: 1px solid var(--line); }
+.shipment-file-list h3, .shipment-file-list p { margin: 0; }
+.shipment-file-list label { display: grid; gap: 6px; max-width: 100%; }
+.shipment-file-list input[type="file"] { max-width: 100%; }
+
+.shipment-excel { padding: 0 20px 16px; }
+.shipment-excel .intake-file { position: relative; overflow: hidden; }
+
+.intake-models { display: grid; gap: 8px; justify-items: start; }

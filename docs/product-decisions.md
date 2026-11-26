@@ -1,6 +1,6 @@
 # AHA CargoTrack product decisions
 
-The current dashboard uses demo shipments and saves edits in the browser. The production Supabase connection has been verified. Product decisions below cover the implemented demo and the workflows planned for authenticated shipment records.
+The workspace uses Supabase for authenticated shipment records. When Supabase is unconfigured, the demo keeps records in the browser. These decisions cover the current workspace and the remaining workflow details.
 
 ## Available in the demo
 
@@ -11,7 +11,7 @@ The current dashboard uses demo shipments and saves edits in the browser. The pr
 ## Shipment entry, documents and search
 
 - **New Shipment** supports manual entry alongside camera capture and PDF or image uploads. Use the same entry and review workflow for a Bill of Lading and a commercial invoice. Show proposed values and their source, let the user resolve conflicts and correct values, then apply selections explicitly. Allow edits and new documents after saving.
-- A saved draft requires one searchable reference entered by the user. A booking reference, supplier name or short description can serve as the draft reference. Assign a stable internal identifier. Track both drafts and confirmed shipments by ETA.
+- Open the main shipment form directly from **New Shipment**. Saving a draft requires at least one meaningful shipment detail, with no dedicated draft-reference field. Assign a stable internal identifier and track both drafts and confirmed shipments by ETA.
 - **Resume Shipment** restores form inputs, the last active section, document originals and previews, reviewed values and pending suggestions. Store originals privately while work is in progress and associate them with the shipment when saved. Keep saved shipment data intact until **Save Changes**. Provide deliberate discard.
 - Use one B/L per shipment. Match duplicate shipments on **B/L number and cargo quantity**. When both match, notify the user and open the existing shipment to continue. When the B/L matches and the quantity differs, show the existing and extracted values for review. Booking references can help find a draft ahead of the B/L. The shipping line is supporting context.
 - Default to one commercial invoice with an option to add more. Keep each invoice's number, date, currency, totals, item lines and original file. Show totals by currency. Confirm the legalisation rule for multiple invoices when building the individual invoice workflow.
@@ -67,6 +67,6 @@ The current dashboard uses demo shipments and saves edits in the browser. The pr
 - Start with personal use and invited accounts. Preserve the legacy permission split. The owner assigns the Admin role. A standard User can browse and search shipments, view shipment and cheque details, use Tracking Portals, view Analytics, and export the reports available to them.
 - Sign in with a username and password. Supabase Auth uses `username@aha-app.com` as an internal address, as in the legacy app. Invitees choose an available username. Their invite code assigns User or Admin access at registration. The project owner shares each code manually and can change it independently in Supabase SQL Editor.
 - Admins can create, edit, and delete shipments and cheques, replace cheques and maintain cheque history, import shipments from Excel, and manage brands, carriers, and shipping lines wherever editing is available. Enforce role checks in Supabase as well as in the interface.
-- Authentication, durable shipment storage, and document upload policies are planned implementation work.
+- Authenticate with Supabase and enforce workspace membership when accessing records and private shipment documents. Maintain the same role split across shared inputs and cheque records.
 - The application is in English and responsive across phone, tablet and desktop. Provide **Light**, **Dark** and **System** options during visual design.
 - Reserve left navigation for **Dashboard**, **Shipments**, **Manage Inputs**, **Tracking Portals**, **Cheque Tracking** and **Analytics**. Review the design, logo and detailed Analytics workflow after settling the operational logic.

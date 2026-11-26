@@ -3,17 +3,24 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/prepare-document-assets.mjs && next dev",
+    "build": "node scripts/prepare-document-assets.mjs && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",
+    "@tesseract.js-data/eng": "1.0.0",
+    "jspdf": "4.2.1",
+    "jspdf-autotable": "5.0.9",
     "lucide-react": "1.81.0",
     "next": "16.4.6",
+    "pdfjs-dist": "5.7.284",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "read-excel-file": "9.3.20",
+    "tesseract.js": "7.0.0",
+    "write-excel-file": "4.1.1"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
