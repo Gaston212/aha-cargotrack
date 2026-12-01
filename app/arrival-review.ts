@@ -1,4 +1,4 @@
-import type { ArrivalStop, Shipment } from "./shipments";
+import { shipmentIntermediatePorts, type ArrivalStop, type Shipment } from "./shipments";
 
 const qatarCalendar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Qatar", dateStyle: "short" });
 
@@ -8,7 +8,7 @@ export function qatarCalendarDay(now = new Date()) {
 
 export function arrivalStopDetails(shipment: Shipment, stop: ArrivalStop) {
   return stop === "intermediate"
-    ? shipment.connection
+    ? shipmentIntermediatePorts(shipment)[0]
     : { port: shipment.destination, eta: shipment.eta, arrivedOn: shipment.arrivedOn };
 }
 

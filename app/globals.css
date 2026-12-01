@@ -505,3 +505,14 @@ html:has(dialog.shiptrack-modal[open]) { overflow: hidden; }
 .delete-confirmation .arrival-form > p { margin: 0; }
 @media (max-width: 42rem) { .shiptrack-shipment-card { min-height: 0; } }
 @media (prefers-reduced-motion: reduce) { .docs-alert { animation: none; outline: 1px solid currentColor; outline-offset: 1px; } }
+
+.shipment-disclosure { margin-block: 8px; min-width: 0; }
+.shipment-disclosure > summary { width: fit-content; cursor: pointer; list-style: none; }
+.shipment-disclosure > summary::-webkit-details-marker { display: none; }
+.shipment-disclosure > summary::after { content: "+"; margin-inline-start: 6px; }
+.shipment-disclosure[open] > summary::after { content: "−"; }
+.shipment-disclosure[open] > :not(summary) { margin-block: 10px 0; }
+.shipment-id-list { margin: 0; padding-inline-start: 22px; max-height: 13rem; overflow: auto; overflow-wrap: anywhere; }
+.route-stop-fields { display: grid; gap: 8px; }
+.route-stop-fields > button { justify-self: start; }
+.shipment-scan-actions { margin-block: 8px; }

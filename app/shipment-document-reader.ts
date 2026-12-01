@@ -26,9 +26,9 @@ export type DocumentFields = {
   chequeAmount?: string;
 };
 
-const formLabels = /^(?:port of|place of|payment|terms|container(?: no| size)?|vessel|voyage|consignee|shipper|notify|invoice|booking|bill of lading|b\/l|b[. ]?l[. ]|date|total|currency|carrier|shipping line|quantity|description|POL|POD)\b/i;
+const formLabels = /^(?:port of|place of|payment|terms|container(?: no| size)?|vessel|voyage|consignee|shipper|notify|invoice|booking|bill of lading|b\/l|b[. ]?l[. ]|date|total|currency|(?:ocean |actual |performing |contracting |sea )?carrier|shipping line|local agent|destination agent|agent at destination|forwarder|sea waybill|waybill|quantity|description|POL|POD)\b/i;
 
-function labelledValue(text: string, label: string) {
+function labelledValue(text: string, label: string, matches: (value: string) => boolean = () => true) {
   const anchored = new RegExp(`^(?:${label})(?![A-Z0-9])(?:[ \\t]*[:#=–-][ \\t]*|[ \\t]+)?(.*)$`, "i");
   const rows = text.split("\n");
   for (let i = 0; i < rows.length; i++) {
@@ -36,17 +36,21 @@ function labelledValue(text: string, label: string) {
     for (let column = 0; column < cells.length; column++) {
       const match = cells[column].match(anchored);
       if (!match) continue;
-      const inline = match[1].trim();
-      if (inline && !formLabels.test(inline)) return inline.slice(0, 110);
+      const accept = (value?: string) => value && !formLabels.test(value) && matches(value) ? value.slice(0, 110) : undefined;
+      const inline = accept(match[1].trim());
+      if (inline) return inline;
       const beside = cells[column + 1]?.trim();
-      if (beside && !formLabels.test(beside)) {
-        const nextCell = cells[column + 2]?.trim();
-        if (/^[A-Z]{3}$/.test(beside) && nextCell && /^\d/.test(nextCell)) return `${beside} ${nextCell}`.slice(0, 110);
-        return beside.slice(0, 110);
-      }
+      const nextCell = cells[column + 2]?.trim();
       const nextCells = rows.slice(i + 1, i + 3).find((row) => row.trim())?.trim().split(/\t+| {3,}|\s+\|\s+/);
-      const below = nextCells?.[column]?.trim();
-      if (below && !formLabels.test(below)) return below.slice(0, 110);
+      // A row of field names shares column positions with its value row.
+      const below = accept(nextCells?.[column]?.trim());
+      if (cells.length > 1 && cells.every((cell) => formLabels.test(cell.trim())) && below) return below;
+      if (beside && nextCell && /^[A-Z]{2,7}$/.test(beside) && /^\d/.test(nextCell)) {
+        const joined = accept(`${beside} ${nextCell}`);
+        if (joined) return joined;
+      }
+      const adjacent = accept(beside);
+      if (adjacent || below) return adjacent || below;
     }
   }
 }
@@ -90,6 +94,29 @@ function invoiceTotal(text: string) {
 function identifier(value?: string) {
   const candidate = value?.match(/^[A-Z0-9][A-Z0-9./-]{2,39}/i)?.[0];
   return candidate && /\d/.test(candidate) ? candidate.toUpperCase() : undefined;
+}
+
+function shippingReference(value?: string) {
+  if (!value) return;
+  const rest = value.replace(/^\s*(?:[#:–—=-]\s*)+/, "").trim();
+  const candidate = rest.match(/^[A-Z]{2,8}\s+[A-Z]{0,4}\d{4,}[A-Z0-9./-]*(?=\s|$)/i)?.[0]?.replace(/\s/g, "")
+    ?? rest.match(/^[A-Z0-9][A-Z0-9./-]{2,39}/i)?.[0];
+  return candidate && !/^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(candidate) && /\d/.test(candidate) ? candidate.toUpperCase() : undefined;
+}
+
+function transportCompany(value?: string) {
+  const name = value?.split(/\s+(?:as (?:the )?(?:carrier|agent)|on behalf of)\b|\s{3,}/i)[0]?.trim();
+  return name && /[A-Z]{2}/i.test(name) && !/^(?:agent|name|signature|signed|n\/?a|not applicable)\.?$/i.test(name) &&
+    !/\b(?:subject to|terms and|liability|responsible for)\b/i.test(name) ? name : undefined;
+}
+
+const blLabel = String.raw`(?:(?:ocean|master|house|original|combined transport)\s+)?bill\s+of\s+lading|(?:sea\s+)?way\s*bill|B\s*[/.-]\s*L\.?|BL`;
+const referenceLabel = String.raw`(?:n[°ºo]\.?|num(?:ber)?\.?|#|ref(?:erence)?\.?|id)`;
+const bookingLabel = String.raw`(?:carrier\s+|shipment\s+|ocean\s+|export\s+)?(?:booking|bkg\.?)(?:\s+confirmation)?`;
+
+function billHeadings(source: string) {
+  const inlineLabels = new RegExp(String.raw`(?<!carrier)(?<!ocean)(?<!export)(?<!shipment)(?<!master)(?<!house)(?<!original)[ \t]+(?=(?:(?:${blLabel}|\b${bookingLabel})\s*${referenceLabel}|(?:local|destination|delivery|discharge)\s+agent|ocean\s+carrier|shipping\s+line)\s*[:#=])`, "gi");
+  return source.replace(inlineLabels, "\t");
 }
 
 function parseAmount(value: string) {
@@ -152,13 +179,25 @@ export function extractShipmentDocumentFields(text: string, type: DocumentType):
   };
   const equipment = labelledValue(source, "(?:total\\s+)?(?:no\\.?\\s+of\\s+)?containers?|equipment\\s+count");
   const quantity = labelledValue(source, "(?:total\\s+)?(?:no\\.?\\s+of\\s+)?(?:quantity|qty|vehicles|units|packages|pkgs|cartons)");
+  const headings = billHeadings(source);
+  const readReference = (label: string) => shippingReference(labelledValue(headings, label, (value) => Boolean(shippingReference(value))));
+  const readCompany = (label: string) => transportCompany(labelledValue(headings, label, (value) => Boolean(transportCompany(value))));
+  const bill = readReference(String.raw`(?:${blLabel})[\s-]*${referenceLabel}`) ?? readReference(String.raw`(?:${blLabel})`);
+  const carrierCodes: Record<string, string> = {
+    MEDU: "MSC", MAEU: "Maersk", CMDU: "CMA CGM", COSU: "COSCO", OOLU: "OOCL",
+    HLCU: "Hapag-Lloyd", EGLV: "Evergreen", ONEY: "Ocean Network Express", ZIMU: "ZIM",
+  };
+  const carrierSignature = source.split("\n").map((line) =>
+    line.trim().match(/^(.{2,85}?)\s+(?:as (?:the )?carrier|as ocean carrier)\b/i)?.[1]).find(Boolean);
   return {
-    billOfLading: identifier(labelledValue(source, "(?:bill\\s+of\\s+lading|b\\s*[/.-]?\\s*l\\.?|waybill)\\s*(?:no\\.?|number|#|ref(?:erence)?)?")),
-    bookingReference: identifier(labelledValue(source, "booking\\s*(?:no\\.?|number|reference|ref\\.?|#)|booking")),
-    origin: labelledValue(source, "port\\s+of\\s+(?:loading|shipment)|POL|load\\s+port"),
-    dischargePort: labelledValue(source, "port\\s+of\\s+(?:discharge|destination)|POD|discharge\\s+port"),
-    carrier: labelledValue(source, "(?:ocean\\s+)?carrier(?:\\s+name)?"),
-    shippingLine: labelledValue(source, "shipping\\s+line|ocean\\s+line|local\\s+agent|destination\\s+agent"),
+    billOfLading: bill,
+    bookingReference: readReference(String.raw`(?:${bookingLabel})[\s-]*${referenceLabel}`)
+      ?? readReference(String.raw`(?:${bookingLabel})`),
+    origin: labelledValue(headings, "port\\s+of\\s+(?:loading|shipment)|POL|load\\s+port"),
+    dischargePort: labelledValue(headings, "port\\s+of\\s+(?:discharge|destination)|POD|discharge\\s+port"),
+    carrier: readCompany(String.raw`(?:ocean|actual|performing|contracting|sea)\s+carrier(?:\s+name)?|carrier\s*/\s*agent|carrier(?:\s*(?:name|company))?|shipping\s+company|liner`)
+      ?? transportCompany(carrierSignature) ?? (bill ? carrierCodes[bill.slice(0, 4)] : undefined),
+    shippingLine: readCompany(String.raw`(?:local|destination|delivery|discharge|port|shipping|carrier(?:'s)?)\s+agent(?:\s+(?:name|at destination))?|agent\s+(?:at|in)\s+(?:destination|discharge(?:\s+port)?|qatar|doha)(?:\s+name)?|(?:shipping|ocean)\s+line(?:\s*(?:/\s*local agent|name))?|for delivery(?: of (?:the )?goods)? (?:please )?(?:apply|contact)(?:\s+to)?|agent(?:\s+name)?`),
     vesselImo: labelledValue(source, "(?:vessel\\s+)?IMO(?:\\s+(?:no\\.?|number))?")?.match(/^\d{7}\b/)?.[0],
     eta: isoDate(labelledValue(source, "Qatar\\s+ETA|destination\\s+ETA|estimated\\s+(?:date\\s+of\\s+)?arrival|ETA")),
     cargoQuantity: positiveInteger(quantity),
@@ -281,7 +320,7 @@ export async function readShipmentDocument(file: File, type: DocumentType, onPro
           const textFields = mergeDocumentFields(extractShipmentDocumentFields(layout, type), extractShipmentDocumentFields(embedded, type));
           const fieldCount = Object.values(textFields).filter(Boolean).length;
           const anchorMissing = type === "invoice" ? !textFields.invoiceNumber && !textFields.invoiceTotal
-            : type === "billOfLading" ? !textFields.billOfLading && !textFields.containerNumbers : fieldCount === 0;
+            : type === "billOfLading" ? (!textFields.billOfLading || !textFields.bookingReference || (!textFields.carrier && !textFields.shippingLine)) : fieldCount === 0;
           const shouldScan = embedded.trim().length < 25 || (number <= 2 && anchorMissing);
           if (shouldScan) {
             const natural = page.getViewport({ scale: 1 });

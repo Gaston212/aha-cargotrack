@@ -14,14 +14,34 @@ export const clearanceStates = {
   cleared: "Cleared",
 } as const;
 
+export type IntermediatePort = { port: string; eta: string; arrivedOn?: string };
+
 export type ArrivalPlan = {
   eta: string;
-  connection?: {
-    port: string;
-    eta: string;
-    arrivedOn?: string;
-  } | null;
+  intermediatePorts?: IntermediatePort[];
+  connection?: IntermediatePort | null;
 };
+
+export function shipmentIntermediatePorts(plan: ArrivalPlan): IntermediatePort[] {
+  return plan.intermediatePorts ?? (plan.connection ? [plan.connection] : []);
+}
+
+export function shipmentRoute(shipment: Shipment) {
+  return [shipment.origin, ...shipmentIntermediatePorts(shipment).map(({ port }) => port), shipment.destination || "Qatar"].filter(Boolean).join(" → ");
+}
+
+export function shipmentImportMissing(shipment: ShipmentSnapshot) {
+  const missing: string[] = [];
+  if (!shipment.brand?.trim()) missing.push("Brand");
+  if (!shipment.cargo.trim()) missing.push("Product Type");
+  if (shipment.cargoQuantity == null) missing.push("Quantity");
+  if (shipment.cargo === "Vehicles" && !shipment.model?.trim() && !shipment.vehicleModels?.length) missing.push("Model");
+  if (isDischarged(shipment.state) && !shipment.dischargedOn) missing.push("Discharge date (ATD)");
+  shipmentIntermediatePorts(shipment).forEach(({ port, eta }, index) => {
+    if (port && !eta) missing.push(`ETA for intermediate port ${index + 1} (${port})`);
+  });
+  return missing;
+}
 
 export type ArrivalStop = "destination" | "intermediate";
 
@@ -77,6 +97,15 @@ export function normalizeShipment(snapshot: ShipmentSnapshot, reference: string)
   return { ...record, reference, state };
 }
 
+export function modelSuggestions(value?: string) {
+  if (!value) return [];
+  const prefix = /^(?:\s*\d+\s*(?:UNITS?|PCS?|VEHICLES?)\s+(?:OF\s+)?)+/i;
+  const candidates = prefix.test(value) ? value.split(/\s*(?:\+|\bAND\b|&)\s*(?=\d+\s+\S)/i) : [value];
+  return candidates.map((part, index) => (index ? part.replace(/^\s*\d+\s+(?=\S)/, "") : part)
+    .replace(prefix, "").replace(/^(?:UNITS?|PCS?|VEHICLES?)\s+(?:OF\s+)?/i, "").trim())
+    .filter((name) => name && !/^(?:mix(?:ed)?(?: units?)?|units?)$/i.test(name));
+}
+
 export function shipmentChoices(shipments: Shipment[]) {
   function unique(values: (string | undefined)[]) {
     const names = new Map<string, string>();
@@ -88,7 +117,7 @@ export function shipmentChoices(shipments: Shipment[]) {
   }
   return {
     brand: unique(shipments.map((shipment) => shipment.brand)),
-    model: unique(shipments.flatMap((shipment) => [shipment.model, ...((shipment.vehicleModels ?? []).map((entry) => entry.model))])),
+    model: unique(shipments.flatMap((shipment) => [shipment.model, ...(shipment.vehicleModels ?? []).map(({ model }) => model)].flatMap(modelSuggestions))),
     carrier: unique(shipments.map((shipment) => shipment.carrier)),
     shippingLine: unique(shipments.map((shipment) => shipment.shippingLine)),
     invoiceNumber: unique(shipments.flatMap((shipment) => shipment.invoiceItems?.map((invoice) => invoice.number) ?? [])),

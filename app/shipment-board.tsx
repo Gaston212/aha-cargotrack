@@ -12,7 +12,7 @@ import { trackingPortal, TrackingPortals } from "./tracking-portals";
 import { AccountProfile, ChequeTracking, type Theme } from "./workspace-sections";
 import type { WorkspaceRecords } from "./workspace-records";
 import { dashboardGroups, OperationsDashboard, type DashboardGroup } from "./operations-dashboard";
-import { clearanceStates, demoShipments, formatShortShipmentDate, formatShipmentDate, normalizeShipment, shipmentCanReceived, shipmentClearance, shipmentContainerCount, shipmentStates, shipmentTitle, type ArrivalStop, type Shipment, type ShipmentSnapshot } from "./shipments";
+import { clearanceStates, demoShipments, formatShortShipmentDate, formatShipmentDate, normalizeShipment, shipmentCanReceived, shipmentClearance, shipmentContainerCount, shipmentImportMissing, shipmentIntermediatePorts, shipmentRoute, isDischarged, shipmentStates, shipmentTitle, type ArrivalStop, type Shipment, type ShipmentSnapshot } from "./shipments";
 import { ShipmentArrival, ShipmentArrivalForm } from "./shipment-arrival";
 import { ShipmentDocumentsForm } from "./shipment-documents";
 import { ShipmentEdit } from "./shipment-edit";
@@ -146,7 +146,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
     const matchesState = selectedState === "all" || shipment.state === selectedState;
     const searchableValues = [
       shipment.reference, shipmentTitle(shipment), shipment.cargo, shipment.brand, shipment.model,
-      shipment.origin, shipment.destination, shipment.carrier, shipment.connection?.port, shipment.shipmentMode,
+      shipment.origin, shipment.destination, shipment.carrier, ...shipmentIntermediatePorts(shipment).map(({ port }) => port), shipment.shipmentMode,
       shipment.billOfLading, shipment.bookingReference, shipment.notes, shipment.shippingLine, shipment.vesselImo, ...(shipment.containerNumbers ?? []),
       ...(shipment.vinNumbers ?? []), ...(shipment.invoiceItems ?? []).map((invoice) => invoice.number),
     ].filter(Boolean).join(" ").toLowerCase();
@@ -387,6 +387,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                     <div className="shiptrack-shipment-main">
                       <div className="shiptrack-badges">
                         <span className={`status ${state}`}>{shipmentStates[state]}</span>
+                        {isDischarged(state) && !shipment.dischargedOn && <span className="status warning-warning">ATD missing</span>}
                         {clearance && <span className={`status clearance-${clearance}`}>{clearanceStates[clearance]}</span>}
                         {freeDays && <span className={`status warning-${freeDays.tone}`}>
                           {freeDays.days < 0 ? "Port: free days expired" : freeDays.days === 0 ? "Port: last free day today"
@@ -397,7 +398,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                       {shipment.dischargedOn ? <p className="shipment-card-date">ATD: {formatShortShipmentDate(shipment.dischargedOn)}</p>
                         : <ShipmentArrival shipment={shipment} onEdit={canEdit ? () => openShipment(shipment, "eta") : undefined} />}
                       {shipment.billOfLading && <p className="shipment-card-bill">BL No. {shipment.billOfLading}</p>}
-                      <p className="shipment-card-route">{[shipment.carrier, shipment.shipmentMode ?? "Container", [shipment.origin, shipment.destination].filter(Boolean).join(" → ")].filter(Boolean).join(" · ")}</p>
+                      <p className="shipment-card-route">{[shipment.carrier, shipment.shipmentMode ?? "Container", shipmentRoute(shipment)].filter(Boolean).join(" · ")}</p>
                     </div>
                     <div className="shiptrack-shipment-actions">
                       {docs && <span className={`status docs-alert warning-${docs}`}>Original docs not received</span>}
@@ -485,6 +486,9 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                   {(selectedShipment.updatedAt || selectedShipment.createdAt) && ` · ${formatShipmentDate(selectedShipment.updatedAt || selectedShipment.createdAt || "")}`}
                 </p>}
               </section>
+              {shipmentImportMissing(selectedShipment).length > 0 && <p className="arrival-error">
+                Missing shipment information · {shipmentImportMissing(selectedShipment).join(", ")}
+              </p>}
               <div className="detail-grid">
                 <section className="shipment-detail-section">
                   <h3>Cargo Information</h3>
@@ -507,15 +511,20 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                 {selectedShipment.containerCounts && (
                   <div><dt>Container sizes</dt><dd>{selectedShipment.containerCounts.twenty} × 20 ft · {selectedShipment.containerCounts.forty} × 40 ft</dd></div>
                 )}
-                {!!selectedShipment.containerNumbers?.length && <div><dt>Container numbers</dt><dd>{selectedShipment.containerNumbers.join(", ")}</dd></div>}
-                {!!selectedShipment.vinNumbers?.length && <div><dt>VINs</dt><dd>{selectedShipment.vinNumbers.join(", ")}</dd></div>}
                   </dl>
+                  {([["Container numbers", selectedShipment.containerNumbers], ["VIN list", selectedShipment.vinNumbers]] as const).map(([label, list]) =>
+                    !!list?.length && <details className="shipment-disclosure" key={label}>
+                      <summary className="detail-button">{label} ({list.length})</summary>
+                      <ul className="shipment-id-list">{list.map((value) => <li key={value}>{value}</li>)}</ul>
+                    </details>)}
                 </section>
                 <section className="shipment-detail-section">
                   <h3>Vessel &amp; Logistics</h3>
                   <dl>
-                <div><dt>Route</dt><dd>{selectedShipment.origin} / {selectedShipment.destination}</dd></div>
-                <div><dt>Destination country</dt><dd>{selectedShipment.destinationCountry}</dd></div>
+                <div><dt>Route</dt><dd>{shipmentRoute(selectedShipment)}</dd></div>
+                {shipmentIntermediatePorts(selectedShipment).map(({ port, eta }, index) => <div key={index}>
+                  <dt>{port}</dt><dd>{eta ? formatShipmentDate(eta) : "Port ETA pending"}</dd>
+                </div>)}
                 <div><dt>Carrier</dt><dd><bdi>{selectedShipment.carrier}</bdi></dd></div>
                 {selectedShipment.shippingLine && <div><dt>Shipping line</dt><dd>{selectedShipment.shippingLine}</dd></div>}
                 {selectedShipment.vesselImo && <div><dt>Vessel IMO</dt><dd>{selectedShipment.vesselImo}</dd></div>}

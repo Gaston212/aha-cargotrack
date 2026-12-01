@@ -3,6 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { qatarCalendarDay } from "./arrival-review";
 import { ShipmentDocumentFields } from "./shipment-documents";
+import { readShipmentDocument, type ShipmentDocumentType } from "./shipment-document-reader";
+import { ShipmentScanButtons } from "./shipment-scan-buttons";
 import { EstimatedFundSummary } from "./estimated-fund-summary";
 import { readArrivalPlan, ShipmentArrivalFields } from "./shipment-arrival";
 import { AdditionalVehicleModels, readVehicleModels } from "./vehicle-models";
@@ -18,10 +20,24 @@ type EditProps = {
 export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProps) {
   const [state, setState] = useState(shipment.state);
   const [dischargedOn, setDischargedOn] = useState(shipment.dischargedOn ?? "");
-  const [destinationCountry, setDestinationCountry] = useState(shipment.destinationCountry);
+  const initialCounts = shipment.containerCounts;
+  const mixedSizes = Boolean(initialCounts?.twenty && initialCounts.forty);
+  const [containerSize, setContainerSize] = useState<"mixed" | "20" | "40">(
+    mixedSizes ? "mixed" : initialCounts?.twenty ? "20" : "40");
   const [clearance, setClearance] = useState(shipmentClearance(shipment) ?? "pending");
   const [canReceived, setCanReceived] = useState(shipmentCanReceived(shipment));
   const [error, setError] = useState("");
+  const [scannedFields, setScannedFields] = useState({
+    billOfLading: shipment.billOfLading ?? "", bookingReference: shipment.bookingReference ?? "",
+    carrier: shipment.carrier, shippingLine: shipment.shippingLine ?? "", vesselImo: shipment.vesselImo ?? "",
+    origin: shipment.origin, containerNumbers: shipment.containerNumbers?.join("\n") ?? "",
+    vinNumbers: shipment.vinNumbers?.join("\n") ?? "",
+  });
+  type ScanField = keyof typeof scannedFields | "invoiceNumber" | "invoiceTotal";
+  const [scanType, setScanType] = useState<ShipmentDocumentType>();
+  const [scanStatus, setScanStatus] = useState("");
+  const [scanBusy, setScanBusy] = useState(false);
+  const [scanSuggestions, setScanSuggestions] = useState<{ key: ScanField; label: string; value: string; selected: boolean }[]>([]);
   const [model, setModel] = useState(shipment.vehicleModels?.[0]?.model ?? shipment.model ?? "");
   const [models, setModels] = useState(() => shipment.vehicleModels?.slice(1).map((entry) => ({
     model: entry.model, quantity: String(entry.quantity),
@@ -34,14 +50,12 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
     cargo: shipment.cargo,
     shipmentMode: shipment.shipmentMode ?? "Container",
     cargoQuantity: String(shipment.vehicleModels?.[0]?.quantity ?? shipment.cargoQuantity ?? ""),
-    freightUnits: String(shipment.freightUnits ?? ""),
-    twenty: String(shipment.containerCounts?.twenty ?? ""),
-    forty: String(shipment.containerCounts?.forty ?? ""),
+    freightUnits: String(shipment.freightUnits ?? (initialCounts ? initialCounts.twenty + initialCounts.forty : "")),
   });
   const showClearance = Boolean(dischargedOn) && isDischarged(state);
   const savedClearance = showClearance ? (isDelivered(state) ? "cleared" : clearance) : undefined;
   const autoCanReceived = clearanceImpliesCanReceived(savedClearance);
-  const { cargo, shipmentMode, cargoQuantity, freightUnits, twenty, forty } = estimateFields;
+  const { cargo, shipmentMode, cargoQuantity, freightUnits } = estimateFields;
   const vehicleModels = cargo === "Vehicles" && models.length ? readVehicleModels({ model, quantity: cargoQuantity }, models) : null;
   const estimate = {
     cargo, shipmentMode,
@@ -49,7 +63,9 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
       ? Number(invoiceItems.reduce((sum, { amount }) => sum + Number(amount || 0), 0).toFixed(2)) : null,
     cargoQuantity: vehicleModels?.length ? vehicleModels.reduce((sum, entry) => sum + entry.quantity, 0) : cargoQuantity ? Number(cargoQuantity) : null,
     freightUnits: freightUnits ? Number(freightUnits) : null,
-    containerCounts: twenty || forty ? { twenty: Number(twenty), forty: Number(forty) } : null,
+    containerCounts: shipmentMode !== "Container" ? null : containerSize === "mixed" ? initialCounts
+      : freightUnits ? { twenty: containerSize === "20" ? Number(freightUnits) : 0,
+        forty: containerSize === "40" ? Number(freightUnits) : 0 } : null,
   };
 
   function setEstimateField<Key extends keyof typeof estimateFields>(field: Key, value: (typeof estimateFields)[Key]) {
@@ -58,11 +74,12 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (scanBusy || scanSuggestions.length) return;
     const form = new FormData(event.currentTarget);
     const read = (name: string) => String(form.get(name) ?? "").trim();
     const arrival = readArrivalPlan(form, shipment);
     if (!arrival) {
-      setError("Enter the intermediate port name.");
+      setError("Enter a port name and ETA for each intermediate stop.");
       return;
     }
 
@@ -92,14 +109,14 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
 
     onSave({
       ...shipment, ...arrival, ...estimate,
-      origin, destination, carrier, destinationCountry, state, dischargedOn,
+      origin, destination, carrier, destinationCountry: "QA", state, dischargedOn,
       clearedOn: savedClearance === "cleared" ? read("clearedOn") : "",
       deliveredOn: isDelivered(state) ? read("deliveredOn") : "",
       closedOn: state === "closed" ? read("closedOn") : "",
       billOfLading: read("billOfLading"), bookingReference: read("bookingReference"),
       shippingLine: read("shippingLine"), vesselImo: read("vesselImo"),
       brand: read("brand"), model: cargo === "Vehicles" ? model.trim() : "", vehicleModels: vehicleModels ?? undefined,
-      containerNumbers, vinNumbers, notes: read("notes"), landViaOman: form.has("landViaOman"),
+      containerNumbers, vinNumbers, notes: read("notes"), landViaOman: shipment.landViaOman,
       invoiceItems: invoiceItems.filter(({ number, amount }) => number.trim() || amount).map(({ number, amount }) => ({
         number: number.trim(), amountUsd: amount ? Number(amount) : null,
       })),
@@ -107,6 +124,84 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
       originalDocumentsReceived: form.get("originalDocumentsReceived") === "yes",
       canReceived: canReceived || autoCanReceived,
     });
+  }
+
+  async function scan(file: File | undefined, type: ShipmentDocumentType) {
+    if (!file || scanBusy) return;
+    setScanBusy(true);
+    setScanType(type);
+    setScanStatus("Reading the document…");
+    setScanSuggestions([]);
+    try {
+      const data = await readShipmentDocument(file, type, setScanStatus);
+      const fields: [ScanField, string][] = [
+        ["billOfLading", "B/L number"], ["bookingReference", "Booking reference"], ["carrier", "Carrier"],
+        ["shippingLine", "Local agent"], ["origin", "Port of loading"], ["vesselImo", "Vessel IMO"],
+        ["containerNumbers", "Container numbers"], ["vinNumbers", "VIN list"],
+        ["invoiceNumber", "Invoice number"], ["invoiceTotal", "Invoice total (USD)"],
+      ];
+      const suggestions = fields.flatMap(([key, label]) => {
+        const value = data[key];
+        const selected = !(key in scannedFields) || !scannedFields[key as keyof typeof scannedFields];
+        return value ? [{ key, label, value, selected }] : [];
+      });
+      setScanSuggestions(suggestions);
+      setScanStatus(suggestions.length ? "Review the suggested changes." : "No matching fields were found.");
+    } catch (problem) {
+      setScanStatus(problem instanceof Error ? problem.message : "Could not read the document.");
+    } finally { setScanBusy(false); }
+  }
+
+  function applyScan() {
+    const invoice = { number: "", amount: "" };
+    const next = { ...scannedFields };
+    for (const { key, value } of scanSuggestions.filter(({ selected }) => selected)) {
+      if (key === "invoiceNumber") invoice.number = value;
+      else if (key === "invoiceTotal") invoice.amount = value;
+      else next[key] = value;
+    }
+    setScannedFields(next);
+    if (invoice.number || invoice.amount) {
+      const entries = [...invoiceItems];
+      const matching = invoice.number ? entries.findIndex(({ number }) => number.trim().toUpperCase() === invoice.number.toUpperCase()) : -1;
+      const available = entries.findIndex(({ number, amount }) => !number && !amount);
+      const position = matching >= 0 ? matching : available;
+      if (position >= 0) entries[position] = {
+        number: invoice.number || entries[position].number, amount: invoice.amount || entries[position].amount,
+      };
+      else entries.push(invoice);
+      setInvoiceItems(entries);
+    }
+    setScanSuggestions([]);
+    setScanStatus("Selected fields applied.");
+  }
+
+  function scanSection(type: ShipmentDocumentType, label: string) {
+    return <>
+      <ShipmentScanButtons document={label} reading={scanBusy} onFile={(file) => void scan(file, type)} />
+      {scanType === type && scanStatus && <p role="status">{scanStatus}</p>}
+      {scanType === type && scanSuggestions.length > 0 && <div className="intake-review">
+        {scanSuggestions.map(({ key, label, value, selected }) => <label key={key}>
+          <input type="checkbox" checked={selected} onChange={(event) => setScanSuggestions((current) => current
+            .map((item) => item.key === key ? { ...item, selected: event.target.checked } : item))} />
+          <span><strong>{label}</strong><small>{value.replace(/\n/g, ", ")}</small></span>
+        </label>)}
+        <div className="intake-actions">
+          <button type="button" className="detail-button" onClick={() => { setScanSuggestions([]); setScanStatus(""); }}>Discard suggestions</button>
+          <button type="button" className="detail-button save-eta" disabled={!scanSuggestions.some(({ selected }) => selected)} onClick={applyScan}>Apply selected fields</button>
+        </div>
+      </div>}
+    </>;
+  }
+
+  function scannedInput(field: keyof typeof scannedFields) {
+    return {
+      name: field, value: scannedFields[field],
+      onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        const value = event.target.value;
+        setScannedFields((current) => ({ ...current, [field]: value }));
+      },
+    };
   }
 
   return (
@@ -117,7 +212,7 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
       <fieldset className="intake-section intake-status-section">
         <legend>Dates and Status</legend>
         <div className="intake-grid">
-          <ShipmentArrivalFields shipment={{ ...shipment, destinationCountry }} />
+          <ShipmentArrivalFields shipment={shipment} />
           <label>Shipment status
             <select value={state} onChange={(event) => {
               const next = event.target.value as Shipment["state"];
@@ -131,7 +226,7 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
             </select>
           </label>
           <label>Actual discharge date
-            <input type="date" value={dischargedOn} required={isDischarged(state)} onChange={(event) => {
+            <input type="date" value={dischargedOn} required={isDischarged(state) && (!isDischarged(shipment.state) || Boolean(shipment.dischargedOn))} onChange={(event) => {
               const next = event.target.value;
               setDischargedOn(next);
               if (next && !isDischarged(state)) setState("port");
@@ -178,49 +273,60 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
               onChange={(event) => setEstimateField("cargoQuantity", event.target.value)} />
           </label>
           {cargo === "Vehicles" && <div className="full-field"><AdditionalVehicleModels entries={models} onChange={setModels} /></div>}
-          <label>BL Number<input name="billOfLading" defaultValue={shipment.billOfLading} /></label>
-          <label>Booking Ref<input name="bookingReference" defaultValue={shipment.bookingReference} /></label>
-          <div className="planner-inputs full-field">
-            <label>20 ft containers<input type="number" min="0" step="1" value={twenty}
-              onChange={(event) => setEstimateField("twenty", event.target.value)} /></label>
-            <label>40 ft containers<input type="number" min="0" step="1" value={forty}
-              onChange={(event) => setEstimateField("forty", event.target.value)} /></label>
-        </div>
-        {shipmentMode !== "RORO" && (
-          <label>{shipmentMode === "LCL" ? "Chargeable freight units" : "Container count"}
+          {shipmentMode === "Container" && <label className="intake-check">
+            <input type="checkbox" checked={containerSize === "20"} onChange={(event) => setContainerSize(event.target.checked ? "20" : "40")} /> Use 20 ft containers
+          </label>}
+          {containerSize === "mixed" && shipmentMode === "Container" && <p className="intake-hint">Saved sizes: {initialCounts?.twenty} × 20 ft and {initialCounts?.forty} × 40 ft.</p>}
+          {shipmentMode !== "RORO" && <label>{shipmentMode === "LCL" ? "Chargeable freight units"
+            : containerSize === "mixed" ? "Total container count" : `${containerSize} ft container count`}
             <input type="number" min="1" step="1" value={freightUnits}
-              placeholder={shipmentMode === "LCL" ? "Default: 1" : "From 20 ft and 40 ft counts"}
-              onChange={(event) => setEstimateField("freightUnits", event.target.value)} />
-          </label>
-        )}
-        {shipmentMode === "Container" && <label className="full-field">Container numbers<textarea rows={3} name="containerNumbers" defaultValue={shipment.containerNumbers?.join("\n")} /></label>}
-        {cargo === "Vehicles" && <label className="full-field">VIN list<textarea rows={3} name="vinNumbers" defaultValue={shipment.vinNumbers?.join("\n")} /></label>}
+              onChange={(event) => {
+                if (containerSize === "mixed") setContainerSize("40");
+                setEstimateField("freightUnits", event.target.value);
+              }} />
+          </label>}
+          {shipmentMode === "Container" && <details className="shipment-disclosure full-field">
+            <summary className="detail-button">Container numbers</summary>
+            <label>One container number per line<textarea rows={3} {...scannedInput("containerNumbers")} /></label>
+          </details>}
         </div>
+      </fieldset>
+      {cargo === "Vehicles" && <fieldset className="intake-section">
+        <legend>Vehicle identification</legend>
+        {scanSection("vinList", "VIN list")}
+        <details className="shipment-disclosure">
+          <summary className="detail-button">VIN list</summary>
+          <label>One VIN per line<textarea rows={3} {...scannedInput("vinNumbers")} /></label>
+        </details>
+      </fieldset>}
+      <fieldset className="intake-section">
+        <legend>Bill of Lading</legend>
+        <div className="intake-grid">
+          <label>BL Number<input {...scannedInput("billOfLading")} /></label>
+          <label>Booking Ref<input {...scannedInput("bookingReference")} /></label>
+        </div>
+        {scanSection("billOfLading", "B/L")}
       </fieldset>
       <fieldset className="intake-section">
         <legend>Vessel &amp; Logistics</legend>
         <div className="intake-grid">
-          <label>Origin port<input name="origin" defaultValue={shipment.origin} /></label>
-          <label>Qatar destination<input name="destination" defaultValue={shipment.destination} required /></label>
-          <label className="intake-check"><input type="checkbox" name="landViaOman" defaultChecked={shipment.landViaOman} /> Land via Oman</label>
-          <label>Destination country code
-            <input value={destinationCountry} required pattern="[A-Z]{2}" maxLength={2} placeholder="QA"
-              onChange={(event) => setDestinationCountry(event.target.value.toUpperCase())} />
-          </label>
-          <label>Vessel IMO<input name="vesselImo" defaultValue={shipment.vesselImo} inputMode="numeric" maxLength={7} /></label>
+          <label>Origin port<input {...scannedInput("origin")} /></label>
+          <label>Final destination in Qatar<input name="destination" defaultValue={shipment.destination || "Hamad Port"} required /></label>
+          <label>Vessel IMO<input {...scannedInput("vesselImo")} inputMode="numeric" maxLength={7} /></label>
         </div>
       </fieldset>
       <fieldset className="intake-section">
         <legend>Shipping Line (Local Agent)</legend>
         <div className="intake-grid">
-          <label>Carrier / Agent<input list="edit-carrier" name="carrier" defaultValue={shipment.carrier} /></label>
-          <label>Shipping line<input list="edit-shippingLine" name="shippingLine" defaultValue={shipment.shippingLine} /></label>
+          <label>Carrier / Agent<input list="edit-carrier" {...scannedInput("carrier")} /></label>
+          <label>Shipping line<input list="edit-shippingLine" {...scannedInput("shippingLine")} /></label>
         </div>
       </fieldset>
       <ShipmentDocumentFields shipment={shipment} canReceived={canReceived} autoCanReceived={autoCanReceived}
         onCanChange={setCanReceived} />
       <fieldset className="intake-section">
         <legend>Financial Documentation &amp; Estimates</legend>
+        {scanSection("invoice", "invoice")}
         {invoiceItems.map((item, index) => <div className="intake-invoice" key={index}>
           <label>Invoice number<input list="edit-invoiceNumber" value={item.number} onChange={(event) => {
             setInvoiceItems(invoiceItems.map((invoice, position) => position === index ? { ...invoice, number: event.target.value } : invoice));
@@ -240,7 +346,7 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
       {error && <p className="arrival-error" role="alert">{error}</p>}
       <div className="arrival-actions">
         <button className="detail-button" type="button" onClick={onCancel}>Cancel</button>
-        <button className="detail-button save-eta" type="submit">Save Changes</button>
+        <button className="detail-button save-eta" type="submit" disabled={scanBusy || !!scanSuggestions.length}>Save Changes</button>
       </div>
     </form>
   );

@@ -12,10 +12,10 @@ export function EstimatedFundSummary({ inputs }: { inputs: EstimatedFundInputs }
       <div><dt>Customs Duty (5%)</dt><dd>{result ? qar.format(result.duty) : "—"}</dd></div>
       <div><dt>Estimated Fund</dt><dd>{result ? qar.format(result.total) : "—"}</dd></div>
     </dl>
-    <div className="fund-summary">
-      <h3>Cost breakdown</h3>
+    <details className="fund-summary shipment-disclosure">
+      <summary className="detail-button">Cost breakdown</summary>
       {result ? <dl>{result.fees.map((fee) => <div key={fee.label}><dt>{fee.label}</dt><dd>{qar.format(fee.amount)}</dd></div>)}</dl>
         : <p>Enter the invoice value in USD and the applicable quantity to see the cost breakdown.</p>}
-    </div>
+    </details>
   </section>;
 }

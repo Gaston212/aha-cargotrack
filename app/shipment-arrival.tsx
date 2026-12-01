@@ -2,43 +2,28 @@
 
 import { useState, type FormEvent } from "react";
 import { CalendarDays } from "lucide-react";
-import { formatShipmentDate, shipmentTitle, type ArrivalPlan, type ArrivalStop, type Shipment } from "./shipments";
-
-function arrivalLabel(shipment: Shipment) {
-  return shipment.destinationCountry === "QA" ? "Qatar ETA" : "Destination ETA";
-}
+import { formatShipmentDate, shipmentIntermediatePorts, shipmentTitle, type ArrivalPlan, type ArrivalStop, type Shipment } from "./shipments";
+import { IntermediatePortsFields, readIntermediatePorts } from "./intermediate-ports";
 
 export function readArrivalPlan(form: FormData, shipment: Shipment): ArrivalPlan | null {
-  const port = String(form.get("port") ?? "").trim();
-  const portEta = String(form.get("portEta") ?? "");
-  const arrivedOn = form.has("portArrival")
-    ? String(form.get("portArrival") ?? "")
-    : port === shipment.connection?.port ? shipment.connection.arrivedOn : undefined;
-  if ((portEta || arrivedOn) && !port) return null;
-  return {
-    eta: String(form.get("eta") ?? ""),
-    connection: port ? { port, eta: portEta, arrivedOn } : null,
-  };
+  const oldPorts = shipmentIntermediatePorts(shipment);
+  const dates = form.getAll("portEta");
+  const ports = readIntermediatePorts(form.getAll("port").map((value, index) => {
+    const port = String(value).trim();
+    return { port, eta: String(dates[index] ?? ""), arrivedOn: oldPorts.find((entry) => entry.port === port)?.arrivedOn };
+  }));
+  return ports && { eta: String(form.get("eta") ?? ""), intermediatePorts: ports, connection: null };
 }
 
 export function ShipmentArrivalFields({ shipment, focusStop = "destination" }: { shipment: Shipment; focusStop?: ArrivalStop }) {
-  return (
-    <>
-      <label>{arrivalLabel(shipment)}
-        <input type="date" name="eta" defaultValue={shipment.eta} autoFocus={focusStop === "destination"} />
-      </label>
-      <label>Intermediate port
-        <input name="port" type="text" defaultValue={shipment.connection?.port} placeholder="e.g. Khalifa Port" maxLength={100} />
-      </label>
-      <label>Intermediate port ETA
-        <input name="portEta" type="date" defaultValue={shipment.connection?.eta} autoFocus={focusStop === "intermediate"} />
-      </label>
-    </>
-  );
+  return <>
+    <label>Qatar ETA<input type="date" name="eta" defaultValue={shipment.eta} autoFocus={focusStop === "destination"} /></label>
+    <IntermediatePortsFields initial={shipmentIntermediatePorts(shipment)} focus={focusStop === "intermediate"} />
+  </>;
 }
 
 export function ShipmentArrival({ shipment, onEdit }: { shipment: Shipment; onEdit?: () => void }) {
-  const label = arrivalLabel(shipment);
+  const label = "Qatar ETA";
   const arrival = shipment.eta ? formatShipmentDate(shipment.eta) : `${label} pending`;
 
   return (
@@ -51,11 +36,7 @@ export function ShipmentArrival({ shipment, onEdit }: { shipment: Shipment; onEd
         </button>
       ) : <strong>{arrival}</strong>}
       {shipment.eta && <span className="arrival-caption">{label}</span>}
-      {shipment.connection?.port && (
-        <span className="arrival-caption">
-          Via {shipment.connection.port}{shipment.connection.eta ? ` · ${formatShipmentDate(shipment.connection.eta)}` : ""}
-        </span>
-      )}
+
     </div>
   );
 }
@@ -74,7 +55,7 @@ export function ShipmentArrivalForm({
     event.preventDefault();
     const arrival = readArrivalPlan(new FormData(event.currentTarget), shipment);
     if (!arrival) {
-      setError("Enter the intermediate port name.");
+      setError("Enter a port name and ETA for each intermediate stop.");
       return;
     }
 

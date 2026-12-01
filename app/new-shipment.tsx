@@ -1,16 +1,18 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Camera, FileUp, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import { IntermediatePortsFields, readIntermediatePorts } from "./intermediate-ports";
+import { ShipmentScanButtons } from "./shipment-scan-buttons";
 import { EstimatedFundSummary } from "./estimated-fund-summary";
 import { readShipmentDocument, type DocumentFields, type ShipmentDocumentType } from "./shipment-document-reader";
-import { isDischarged, shipmentChoices, shipmentModes, shipmentStates, shipmentTitle, type Shipment, type ShipmentSnapshot } from "./shipments";
+import { isDischarged, modelSuggestions, shipmentChoices, shipmentModes, shipmentStates, shipmentTitle, type Shipment, type ShipmentSnapshot } from "./shipments";
 import { AdditionalVehicleModels, readVehicleModels, type ModelInput } from "./vehicle-models";
 
 const emptyFields = {
   cargo: "", brand: "", model: "", cargoQuantity: "", shipmentMode: "Container",
   billOfLading: "", bookingReference: "", carrier: "", shippingLine: "", vesselImo: "", origin: "", destination: "Hamad Port",
-  route: "sea", eta: "", via: "", viaEta: "", twenty: "", forty: "", freightUnits: "",
+  eta: "", via: "", viaEta: "", twenty: "", forty: "", freightUnits: "",
   containerNumbers: "", vinNumbers: "", notes: "", dischargedOn: "",
 };
 
@@ -18,10 +20,6 @@ type Fields = typeof emptyFields;
 type Invoice = { invoiceNumber: string; totalUsd: string };
 type SavedForm = { fields: Fields; invoices: Invoice[]; models: ModelInput[] };
 const defaultInvoices: Invoice[] = [{ invoiceNumber: "", totalUsd: "" }];
-
-const documentLabels: Record<ShipmentDocumentType, string> = {
-  billOfLading: "Bill of lading", invoice: "Commercial invoice", vinList: "VIN list",
-};
 
 type Suggestion = { key: keyof Fields | "invoiceNumber" | "invoiceTotal"; label: string; value: string; selected: boolean };
 
@@ -36,7 +34,8 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
 }) {
   const [form, setForm] = useState<SavedForm>({ fields: emptyFields, invoices: defaultInvoices, models: [] });
   const [state, setState] = useState<Shipment["state"]>("transit");
-  const [docType, setDocType] = useState<ShipmentDocumentType>("billOfLading");
+  const [activeScan, setActiveScan] = useState<ShipmentDocumentType>("billOfLading");
+  const [useTwenty, setUseTwenty] = useState(false);
   const [review, setReview] = useState<{ items: Suggestion[]; source: string }>({ items: [], source: "" });
   const choices = shipmentChoices(shipments);
   const { items: suggestions, source: sourceName } = review;
@@ -58,8 +57,9 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
     cargoQuantity: vehicleModels?.length ? vehicleModels.reduce((sum, entry) => sum + entry.quantity, 0)
       : fields.cargoQuantity ? Number(fields.cargoQuantity) : null,
     freightUnits: fields.freightUnits ? Number(fields.freightUnits) : null,
-    containerCounts: fields.shipmentMode === "Container" && (fields.twenty || fields.forty)
-      ? { twenty: Number(fields.twenty), forty: Number(fields.forty) } : null,
+    containerCounts: fields.shipmentMode === "Container" && (fields.freightUnits || fields.twenty || fields.forty)
+      ? { twenty: useTwenty ? Number(fields.freightUnits || fields.twenty) : 0,
+        forty: useTwenty ? 0 : Number(fields.freightUnits || fields.forty) } : null,
     invoiceAmountUsd,
   };
   function setSuggestions(items: Suggestion[], source = "") {
@@ -92,20 +92,21 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
     </div>;
   }
 
-  async function readFile(file: File | undefined) {
+  async function readFile(file: File | undefined, docType: ShipmentDocumentType) {
     if (!file || reading) return;
+    setActiveScan(docType);
     setError("");
     setSuggestions([]);
     setMessage("Reading the document…");
     setReading(true);
     try {
       const data = await readShipmentDocument(file, docType, setMessage);
-      const isQatarPort = !data.dischargePort || /\bhamad\b|\bqaham\b/i.test(data.dischargePort);
+      const isQatarPort = !data.dischargePort || /\b(?:hamad|qaham|qatar|doha|mesa[iy]eed|ras laffan)\b/i.test(data.dischargePort);
       const mapping: [keyof DocumentFields, Suggestion["key"], string][] = [
         ["billOfLading", "billOfLading", "Bill of lading number"],
         ["bookingReference", "bookingReference", "Booking reference"],
         ["origin", "origin", "Port of loading"],
-        ["dischargePort", fields.route === "oman" || !isQatarPort ? "via" : "destination", "Port of discharge"],
+        ["dischargePort", !isQatarPort ? "via" : "destination", "Port of discharge"],
         ["carrier", "carrier", "Carrier"],
         ["shippingLine", "shippingLine", "Shipping line"], ["vesselImo", "vesselImo", "Vessel IMO"],
         ["brand", "brand", "Brand"], ["model", "model", "Model"], ["cargoQuantity", "cargoQuantity", "Quantity"],
@@ -116,7 +117,7 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
         ["vinNumbers", "vinNumbers", "VIN list"],
       ];
       const found = mapping.flatMap(([source, key, label]) => {
-        const value = data[source];
+        const value = source === "model" ? modelSuggestions(data.model)[0] : data[source];
         if (!value) return [];
         const displayedLabel = source === "dischargePort" && key === "via" ? "Intermediate port" : label;
         return [{ key, label: displayedLabel, value, selected: key === "invoiceNumber" || key === "invoiceTotal" ||
@@ -140,6 +141,11 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
       else next[suggestion.key] = suggestion.value;
     }
 
+    if (suggestions.some(({ key, selected }) => selected && (key === "twenty" || key === "forty"))) {
+      const onlyTwenty = Number(next.twenty) > 0 && !Number(next.forty);
+      if (onlyTwenty || Number(next.forty) > 0) setUseTwenty(onlyTwenty);
+      if (!next.freightUnits) next.freightUnits = onlyTwenty ? next.twenty : next.forty;
+    }
     const matching = invoice.invoiceNumber
       ? invoices.findIndex((item) => normalizeRef(item.invoiceNumber) === normalizeRef(invoice.invoiceNumber)) : -1;
     const available = invoices.findIndex((item) => !item.invoiceNumber && !item.totalUsd);
@@ -172,8 +178,11 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
       setError("Complete the model and quantity for each vehicle model.");
       return;
     }
-    if (text.viaEta && !text.via) {
-      setError("Enter an intermediate port for the intermediate ETA.");
+    const formData = new FormData(event.currentTarget);
+    const dates = formData.getAll("portEta");
+    const intermediatePorts = readIntermediatePorts(formData.getAll("port").map((port, index) => ({ port: String(port), eta: String(dates[index] ?? "") })));
+    if (!intermediatePorts) {
+      setError("Enter a port name and ETA for each intermediate stop.");
       return;
     }
     if (text.vesselImo && !/^\d{7}$/.test(text.vesselImo)) {
@@ -210,7 +219,7 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
       billOfLading: text.billOfLading,
       bookingReference: text.bookingReference,
       origin: text.origin,
-      destination: text.route === "oman" ? "Our Store" : text.destination || "Hamad Port",
+      destination: text.destination || "Hamad Port",
       destinationCountry: "QA",
       carrier: text.carrier,
       shippingLine: text.shippingLine,
@@ -218,8 +227,7 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
       state,
       dischargedOn: isDischarged(state) ? text.dischargedOn : "",
       eta: text.eta,
-      connection: text.via ? { port: text.via, eta: text.viaEta } : null,
-      landViaOman: text.route === "oman",
+      intermediatePorts,
       containerNumbers, vinNumbers, notes: text.notes,
       invoiceItems: invoices.filter(({ invoiceNumber, totalUsd }) => invoiceNumber.trim() || totalUsd).map(({ invoiceNumber, totalUsd }) => ({
         number: invoiceNumber.trim(), amountUsd: totalUsd ? Number(totalUsd) : null,
@@ -227,9 +235,30 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
     });
   }
 
+  function scanControls(type: ShipmentDocumentType, label: string) {
+    return <>
+      <ShipmentScanButtons document={label} reading={reading} onFile={(file) => void readFile(file, type)} />
+      {activeScan === type && <>
+        {message && <p className="intake-status" role="status">{message}</p>}
+        {suggestions.length > 0 && <div className="intake-review">
+          <p className="intake-hint">Source · {sourceName}</p>
+          {suggestions.map((item, index) => <label key={item.key}>
+            <input type="checkbox" checked={item.selected} onChange={(event) => {
+              const selected = event.target.checked;
+              setSuggestions(suggestions.map((entry, position) => position === index ? { ...entry, selected } : entry), sourceName);
+            }} />
+            <span><strong>{item.label}</strong><small>{item.value.replace(/\n/g, ", ")}</small></span>
+          </label>)}
+          <div className="intake-actions">
+            <button type="button" className="detail-button" onClick={() => { setSuggestions([]); setMessage(""); }}>Discard suggestions</button>
+            <button type="button" className="detail-button save-eta" disabled={!suggestions.some(({ selected }) => selected)} onClick={applySuggestions}>Apply selected fields</button>
+          </div>
+        </div>}
+      </>}
+    </>;
+  }
+
   return <form className="arrival-form intake-form" onSubmit={save}>
-
-
     <fieldset className="intake-section">
       <legend>Cargo Information</legend>
       <div className="intake-grid">
@@ -242,58 +271,35 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
         <label>Shipment mode<select value={fields.shipmentMode} onChange={(event) => setField("shipmentMode", event.target.value)}>
           {shipmentModes.map((mode) => <option key={mode}>{mode}</option>)}
         </select></label>
-        {fields.shipmentMode !== "RORO" && input("freightUnits", fields.shipmentMode === "LCL" ? "Chargeable freight units" : "Container count", { type: "number", min: "1" })}
-        {fields.shipmentMode === "Container" && input("twenty", "20 ft containers", { type: "number", min: "0" })}
-        {fields.shipmentMode === "Container" && input("forty", "40 ft containers", { type: "number", min: "0" })}
+        {fields.shipmentMode !== "RORO" && input("freightUnits", fields.shipmentMode === "LCL" ? "Chargeable freight units" : `${useTwenty ? "20" : "40"} ft container count`, { type: "number", min: "1" })}
+        {fields.shipmentMode === "Container" && <label className="intake-check">
+          <input type="checkbox" checked={useTwenty} onChange={(event) => setUseTwenty(event.target.checked)} /> Use 20 ft containers
+        </label>}
+      </div>
+      {fields.cargo === "Vehicles" && <AdditionalVehicleModels entries={models} onChange={(entries) => update({ ...form, models: entries })} />}
+      {fields.shipmentMode === "Container" && <details className="shipment-disclosure">
+        <summary className="detail-button">Container numbers</summary>
+        <label>One container number per line<textarea rows={3} value={fields.containerNumbers} onChange={(event) => setField("containerNumbers", event.target.value)} /></label>
+      </details>}
+    </fieldset>
+
+    {fields.cargo !== "Spare Parts" && <fieldset className="intake-section">
+      <legend>Vehicle identification</legend>
+      {scanControls("vinList", "VIN list")}
+      <details className="shipment-disclosure">
+        <summary className="detail-button">VIN list</summary>
+        <label>One VIN per line<textarea rows={3} value={fields.vinNumbers} onChange={(event) => setField("vinNumbers", event.target.value)} /></label>
+      </details>
+    </fieldset>}
+
+    <fieldset className="intake-section">
+      <legend>Bill of Lading</legend>
+      <div className="intake-grid">
         {input("billOfLading", "BL Number", { placeholder: "e.g. OOLU1234567" })}
         {input("bookingReference", "Booking Ref", { placeholder: "e.g. BK123456" })}
       </div>
-      {fields.cargo === "Vehicles" && <AdditionalVehicleModels entries={models} onChange={(entries) => update({ ...form, models: entries })} />}
-      {fields.shipmentMode === "Container" && <label>Container numbers <span className="intake-hint">Optional · one per line</span>
-        <textarea rows={3} value={fields.containerNumbers} onChange={(event) => setField("containerNumbers", event.target.value)} />
-      </label>}
-      {fields.cargo !== "Spare Parts" && <label>VIN list <span className="intake-hint">Optional · one per line</span>
-        <textarea rows={3} value={fields.vinNumbers} onChange={(event) => setField("vinNumbers", event.target.value)} />
-      </label>}
+      {scanControls("billOfLading", "B/L")}
     </fieldset>
-
-    <details className="intake-import" open={suggestions.length > 0 || undefined}>
-      <summary><Camera size={18} aria-hidden="true" /> Document autofill</summary>
-      <p className="intake-hint">Files are read on this device and are never attached to the shipment.</p>
-      <div className="intake-import-controls">
-        <label>Document type
-          <select value={docType} disabled={reading} onChange={(event) => {
-            setDocType(event.target.value as ShipmentDocumentType); setSuggestions([]); setMessage("");
-          }}>
-            {Object.entries(documentLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
-        <label className="intake-file"><FileUp size={17} aria-hidden="true" /> Upload document
-          <input type="file" disabled={reading} accept="application/pdf,image/*,.xlsx,.csv,.txt,.docx"
-            onChange={(event) => { void readFile(event.target.files?.[0]); event.target.value = ""; }} />
-        </label>
-        <label className="intake-file"><Camera size={17} aria-hidden="true" /> Scan with camera
-          <input type="file" accept="image/*" capture="environment" disabled={reading}
-            onChange={(event) => { void readFile(event.target.files?.[0]); event.target.value = ""; }} />
-        </label>
-      </div>
-      {message && <p className="intake-status" role="status">{message}</p>}
-      {suggestions.length > 0 && <div className="intake-review">
-        <p className="intake-hint">Source · {sourceName}</p>
-        {suggestions.map((item, index) => <label key={item.key}>
-          <input type="checkbox" checked={item.selected} onChange={(event) => {
-            const selected = event.target.checked;
-            setSuggestions(suggestions.map((entry, position) => position === index ? { ...entry, selected } : entry));
-          }} />
-          <span><strong>{item.label}</strong><small>{item.value.replace(/\n/g, ", ")}</small></span>
-        </label>)}
-        <div className="intake-actions">
-          <button type="button" className="detail-button" onClick={() => { setSuggestions([]); setMessage(""); }}>Discard suggestions</button>
-          <button type="button" className="detail-button save-eta" disabled={!suggestions.some(({ selected }) => selected)} onClick={applySuggestions}>Apply selected fields</button>
-        </div>
-      </div>}
-    </details>
-
     <fieldset className="intake-section intake-status-section">
       <legend>Dates and Status</legend>
       <div className="intake-grid">
@@ -303,7 +309,8 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
         {isDischarged(state) && <label>Discharge date<input type="date" required
           value={fields.dischargedOn} onChange={(event) => setField("dischargedOn", event.target.value)} /></label>}
         {input("eta", "Qatar ETA (Est. Arrival)", { type: "date" })}
-        {input("viaEta", "Intermediate port ETA", { type: "date" })}
+        <IntermediatePortsFields first={{ port: fields.via, eta: fields.viaEta }} onChangeFirst={({ port, eta }) =>
+          update({ ...form, fields: { ...fields, via: port, viaEta: eta } })} />
       </div>
       {!fields.eta && <p className="intake-hint">Qatar ETA pending</p>}
     </fieldset>
@@ -313,10 +320,7 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
       <div className="intake-grid">
         {input("vesselImo", "IMO Number", { placeholder: "e.g. 9309954" })}
         {input("origin", "POL (Port of Loading)", { placeholder: "e.g. Yokohama" })}
-        <label>Qatar destination<select value={fields.route} onChange={(event) => setField("route", event.target.value)}>
-          <option value="sea">Hamad Port / sea</option><option value="oman">Our Store / land via Oman</option>
-        </select></label>
-        {input("via", "Intermediate port")}
+        {input("destination", "Final destination in Qatar", { placeholder: "e.g. Hamad Port" })}
       </div>
     </fieldset>
 
@@ -330,6 +334,7 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
 
     <fieldset className="intake-section">
       <legend>Financial Documentation &amp; Estimates</legend>
+      {scanControls("invoice", "invoice")}
       <datalist id="new-invoice-numbers">{choices.invoiceNumber.map((number) => <option key={number} value={number} />)}</datalist>
       {invoices.map((invoice, index) => <div className="intake-invoice" key={index}>
         <label>Invoice number<input list="new-invoice-numbers" value={invoice.invoiceNumber} onChange={(event) => setInvoice(index, { invoiceNumber: event.target.value })} /></label>
