@@ -287,8 +287,8 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
   }
 
   return <form className="arrival-form intake-form" onSubmit={save}>
-    <section className="intake-import">
-      <h3>Document autofill</h3>
+    <details className="intake-import" open={suggestions.length > 0 || undefined}>
+      <summary><Camera size={18} aria-hidden="true" /> Document autofill</summary>
       <div className="intake-import-controls">
         <label>Document type
           <select value={docType} disabled={reading} onChange={(event) => {
@@ -326,15 +326,15 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
           <button type="button" className="detail-button" disabled={reading}
             onClick={() => void updateOriginals(originals.filter((_, position) => position !== index))}>Remove file</button></li>)}
       </ul>}
-    </section>
+    </details>
 
     <fieldset className="intake-section">
-      <legend>Cargo information</legend>
+      <legend>Cargo Information</legend>
       <div className="intake-grid">
-        <label>Cargo type<select value={fields.cargo} onChange={(event) => setField("cargo", event.target.value)}>
+        {managedInput("brand", "Brand", ["Brand"])}
+        <label>Product Type<select value={fields.cargo} onChange={(event) => setField("cargo", event.target.value)}>
           <option value="">Select cargo type</option><option>Vehicles</option><option>Spare Parts</option>
         </select></label>
-        {managedInput("brand", "Brand", ["Brand"])}
         {fields.cargo !== "Spare Parts" && input("model", "Model")}
         {input("cargoQuantity", fields.cargo === "Spare Parts" ? "Package count (PKG)" : "Vehicle quantity", { type: "number", min: "1" })}
         <label>Shipment mode<select value={fields.shipmentMode} onChange={(event) => setField("shipmentMode", event.target.value)}>
@@ -343,6 +343,8 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
         {fields.shipmentMode !== "RORO" && input("freightUnits", fields.shipmentMode === "LCL" ? "Chargeable freight units" : "Container count", { type: "number", min: "1" })}
         {fields.shipmentMode === "Container" && input("twenty", "20 ft containers", { type: "number", min: "0" })}
         {fields.shipmentMode === "Container" && input("forty", "40 ft containers", { type: "number", min: "0" })}
+        {input("billOfLading", "BL Number", { placeholder: "e.g. OOLU1234567" })}
+        {input("bookingReference", "Booking Ref", { placeholder: "e.g. BK123456" })}
       </div>
       {fields.cargo === "Vehicles" && <AdditionalVehicleModels entries={models} onChange={(entries) => update({ ...form, models: entries })} />}
       {fields.shipmentMode === "Container" && <label>Container numbers <span className="intake-hint">Optional · one per line</span>
@@ -353,30 +355,40 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
       </label>}
     </fieldset>
 
-    <fieldset className="intake-section">
-      <legend>Shipping and arrival</legend>
+    <fieldset className="intake-section intake-status-section">
+      <legend>Dates and Status</legend>
       <div className="intake-grid">
-        {input("billOfLading", "Bill of lading number")}
-        {input("bookingReference", "Booking reference")}
-        {managedInput("carrier", "Carrier", ["Carrier"])}
-        {managedInput("shippingLine", "Shipping line", ["Shipping Line"])}
-        {input("vesselImo", "Vessel IMO")}
-        {input("origin", "Port of loading")}
-        <label>Qatar destination<select value={fields.route} onChange={(event) => setField("route", event.target.value)}>
-          <option value="sea">Hamad Port / sea</option><option value="oman">Our Store / land via Oman</option>
-        </select></label>
-        {input("eta", "Qatar ETA", { type: "date" })}
-        {input("via", "Intermediate port")}
+        {input("eta", "Qatar ETA (Est. Arrival)", { type: "date" })}
         {input("viaEta", "Intermediate port ETA", { type: "date" })}
       </div>
       {!fields.eta && <p className="intake-hint">Qatar ETA pending</p>}
     </fieldset>
 
     <fieldset className="intake-section">
-      <legend>Commercial invoices</legend>
+      <legend>Vessel &amp; Logistics</legend>
+      <div className="intake-grid">
+        {input("vesselImo", "IMO Number", { placeholder: "e.g. 9309954" })}
+        {input("origin", "POL (Port of Loading)", { placeholder: "e.g. Yokohama" })}
+        <label>Qatar destination<select value={fields.route} onChange={(event) => setField("route", event.target.value)}>
+          <option value="sea">Hamad Port / sea</option><option value="oman">Our Store / land via Oman</option>
+        </select></label>
+        {input("via", "Intermediate port")}
+      </div>
+    </fieldset>
+
+    <fieldset className="intake-section">
+      <legend>Shipping Line (Local Agent)</legend>
+      <div className="intake-grid">
+        {managedInput("shippingLine", "Shipping Line", ["Shipping Line"])}
+        {managedInput("carrier", "Carrier / Agent", ["Carrier"])}
+      </div>
+    </fieldset>
+
+    <fieldset className="intake-section">
+      <legend>Financial Documentation &amp; Estimates</legend>
       {invoices.map((invoice, index) => <div className="intake-invoice" key={index}>
         <label>Invoice number<input value={invoice.invoiceNumber} onChange={(event) => setInvoice(index, { invoiceNumber: event.target.value })} /></label>
-        <label>Total (USD)<input type="number" step=".01" min=".01" value={invoice.totalUsd} onChange={(event) => setInvoice(index, { totalUsd: event.target.value })} /></label>
+        <label>Foreign Amount (USD)<input type="number" step=".01" min=".01" value={invoice.totalUsd} onChange={(event) => setInvoice(index, { totalUsd: event.target.value })} /></label>
         {invoices.length > 1 && <button type="button" className="icon-button" aria-label={`Remove invoice ${index + 1}`}
           onClick={() => update({ ...form, invoices: invoices.filter((_, position) => position !== index) })}><Trash2 size={17} aria-hidden="true" /></button>}
       </div>)}

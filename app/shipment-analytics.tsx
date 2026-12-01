@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Download } from "lucide-react";
+import { PageHeading } from "./shiptrack-ui";
 import { calculateEstimatedFund } from "./estimated-fund";
 import { formatShipmentDate, shipmentContainerCount, shipmentStates, shipmentTitle, type Shipment } from "./shipments";
 
@@ -136,7 +137,7 @@ export function ShipmentAnalytics({ shipments, today, onView }: { shipments: Shi
   const focusedRows = [...new Map(focusedEntries.map(({ shipment }) => [shipment.reference, shipment])).values()];
 
   return <>
-    <h1>Analytics</h1>
+    <PageHeading title="Shipment Analytics" />
     <section className="operations-panel analytics-controls">
       <label>From<input type="date" value={startInput} onChange={(event) => { setStart(event.target.value); setFocus(null); }} /></label>
       <label>To<input type="date" value={endInput} onChange={(event) => { setEnd(event.target.value); setFocus(null); }} /></label>
@@ -155,11 +156,18 @@ export function ShipmentAnalytics({ shipments, today, onView }: { shipments: Shi
           ["Containers", totals.containers], ["Invoices (USD)", amount(totals.invoices)], ["Estimated Fund (QAR)", amount(totals.fund)]].map(([label, value]) =>
           <section key={label} className="operations-panel analytics-stat"><p>{label}</p><strong>{value}</strong></section>)}
       </div>
-      <section className="operations-panel input-categories">
-        <h2>Discharges by month</h2>
-        {[...report.months].map(([month, count]) => <div className="analytics-bar" key={month}>
-          <span>{month}</span><meter aria-label={`Shipments in ${month}`} min={0} max={dominantMonth} value={count} /><strong>{count}</strong>
-        </div>)}
+      <section className="operations-panel input-categories analytics-chart-panel">
+        <h2>Monthly Shipment Volume</h2>
+        {report.months.size > 0 && <div className="analytics-chart" aria-label="Actual discharges by month">
+          {[...report.months].map(([month, count]) => <div className="analytics-column" key={month}>
+            <div className="analytics-column-track">
+              <span style={{ "--chart-height": `${Math.round(count / dominantMonth * 100)}%` } as React.CSSProperties}>
+                <strong>{count}</strong>
+              </span>
+            </div>
+            <small>{month}</small>
+          </div>)}
+        </div>}
         {report.months.size === 0 && <p>No actual discharges in this period.</p>}
       </section>
       <div className="operations-panels input-categories">

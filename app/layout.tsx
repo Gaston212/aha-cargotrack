@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/syne";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "AHA CargoTrack | Shipment Dashboard",
-  description: "A demo dashboard for ocean shipment tracking.",
+  description: "Shipment operations, clearance and tracking for Qatar.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

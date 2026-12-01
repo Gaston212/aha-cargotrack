@@ -3,6 +3,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { ShipmentBoard } from "./shipment-board";
+import { ShipTrackLogin } from "./shiptrack-login";
+import { ShipTrackBrand } from "./shiptrack-ui";
 import type { Shipment } from "./shipments";
 import type { WorkspaceRecord } from "./workspace-records";
 
@@ -208,9 +210,9 @@ function AuthenticatedWorkspace({ client }: { client: SupabaseClient<Database> }
 }
 
 function WorkspaceMessage({ children }: { children: React.ReactNode }) {
-  return <main className="frame workspace">
-    <section className="manifest workspace-auth">
-      <h1>AHA CargoTrack</h1>
+  return <main className="shiptrack-login">
+    <section className="shiptrack-login-card shiptrack-auth-status">
+      <h1><ShipTrackBrand /></h1>
       {children}
     </section>
   </main>;
@@ -261,23 +263,8 @@ function SignIn({ client }: { client: SupabaseClient<Database> }) {
     }
   }
 
-  return <WorkspaceMessage>
-    <h2>{creating ? "Create account" : "Sign in"}</h2>
-    <form key={String(creating)} className="arrival-form" onSubmit={submit}>
-      <label>Username<input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={63} required /></label>
-      <label>Password<input name="password" type="password" autoComplete={creating ? "new-password" : "current-password"} required /></label>
-      {creating && <>
-        <label>Confirm password<input name="confirmPassword" type="password" autoComplete="new-password" required /></label>
-        <label>Invite code<input name="inviteCode" autoComplete="off" spellCheck={false} required /></label>
-      </>}
-      {error && <p className="arrival-error" role="alert">{error}</p>}
-      <button className="detail-button save-eta" type="submit" disabled={busy}>
-        {creating ? (busy ? "Creating account…" : "Create account") : (busy ? "Signing in…" : "Sign in")}
-      </button>
-      <button className="detail-button" type="button" disabled={busy} onClick={() => {
-        setCreating(!creating);
-        setError("");
-      }}>{creating ? "Back to sign in" : "Have an invite code?"}</button>
-    </form>
-  </WorkspaceMessage>;
+  return <ShipTrackLogin creating={creating} busy={busy} error={error} onSubmit={submit} onModeChange={(next) => {
+    setCreating(next);
+    setError("");
+  }} />;
 }

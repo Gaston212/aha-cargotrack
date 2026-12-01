@@ -1,4 +1,6 @@
-import { Anchor, ExternalLink, Ship } from "lucide-react";
+import { ExternalLink, Ship } from "lucide-react";
+import Image from "next/image";
+import { PageHeading } from "./shiptrack-ui";
 
 const vesselPortal = "https://www.marinetraffic.com/en/ais/home/centerx:51.813/centery:25.348/zoom:14";
 const lines = [
@@ -23,10 +25,10 @@ export function trackingPortal(carrier: string) {
 
 export function TrackingPortals() {
   return <>
-    <h1>Tracking Portals</h1>
-    <div className="portal-grid">
+    <PageHeading title="Tracking Portals">Quick access to shipping line tracking websites</PageHeading>
+    <div className="portal-grid tracking-grid">
       {[["MarineTraffic", vesselPortal], ...lines].map(([name, url]) => <section className="operations-panel portal-card" key={name}>
-        {name === "MarineTraffic" ? <Anchor size={23} aria-hidden="true" /> : <Ship size={23} aria-hidden="true" />}
+        <div className="tracking-card-mark">{name === "MarineTraffic" ? <Image src="/shiptrack/marinetraffic.png" width={112} height={32} alt="" unoptimized /> : <Ship size={23} aria-hidden="true" />}</div>
         <h2>{name}</h2>
         <a href={url} target="_blank" rel="noopener noreferrer" className="detail-button intake-inline-button">
           Open tracking <ExternalLink size={15} aria-hidden="true" />

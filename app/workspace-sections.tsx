@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
+import { PageHeading } from "./shiptrack-ui";
 import { calendarDaysUntil } from "./inspection-plan";
 import { readShipmentDocument } from "./shipment-document-reader";
 import { formatShipmentDate } from "./shipments";
@@ -45,57 +47,67 @@ const kinds: InputKind[] = ["Brand", "Carrier", "Shipping Line"];
 
 export function ManageInputs({ source, canEdit }: { source?: WorkspaceRecords; canEdit: boolean }) {
   const records = useRecords<ManagedInput[]>("inputs", source);
-  const [kind, setKind] = useState<InputKind>("Brand");
-  const [value, setValue] = useState("");
+  const [values, setValues] = useState<Partial<Record<InputKind, string>>>({});
   const [editing, setEditing] = useState<ManagedInput | null>(null);
   const [message, setMessage] = useState("");
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  async function save(event: FormEvent<HTMLFormElement>, category: InputKind) {
     event.preventDefault();
-    const name = value.trim();
+    const name = values[category]?.trim();
     if (!name || !canEdit) return;
-    const isEditing = (item: ManagedInput) => item.kind === editing?.kind && item.value === editing.value;
-    if (records.rows.some((item) => !isEditing(item) && item.kind === kind && item.value.toLowerCase() === name.toLowerCase())) {
+    const isEditing = (item: ManagedInput) => item.kind === category && editing?.kind === category && item.value === editing.value;
+    if (records.rows.some((item) => !isEditing(item) && item.kind === category && item.value.toLowerCase() === name.toLowerCase())) {
       setMessage("This name already exists.");
       return;
     }
-    if (await records.save([...records.rows.filter((item) => !isEditing(item)), { kind, value: name }])) {
+    if (await records.save([...records.rows.filter((item) => !isEditing(item)), { kind: category, value: name }])) {
       setMessage("Saved.");
-      setValue("");
-      setEditing(null);
+      setValues((current) => ({ ...current, [category]: "" }));
+      if (editing?.kind === category) setEditing(null);
     }
   }
 
+  const titles: Record<InputKind, string> = { Brand: "Brands", Carrier: "Carriers / Agents", "Shipping Line": "Shipping Lines (Local Agent)" };
   return <>
-    <h1>Manage Inputs</h1>
-    {records.error && <div role="alert" className="arrival-error">{records.error} <button type="button" onClick={() => void records.load()}>Retry</button></div>}
-    {canEdit && records.ready && <form className="operations-panel intake-import-controls" onSubmit={save}>
-      <label>Category<select value={kind} onChange={(event) => setKind(event.target.value as InputKind)}>
-        {kinds.map((option) => <option key={option}>{option}</option>)}
-      </select></label>
-      <label>Name<input required value={value} maxLength={100} onChange={(event) => setValue(event.target.value)} /></label>
-      <button type="submit" className="detail-button save-eta" disabled={records.busy}>{editing ? "Save changes" : "Add name"}</button>
-      {editing && <button type="button" className="detail-button" onClick={() => { setEditing(null); setValue(""); }}>Cancel</button>}
-    </form>}
+    <PageHeading title="Manage Inputs" />
+    {records.error && <div role="alert" className="arrival-error">{records.error} <button type="button" className="detail-button" onClick={() => void records.load()}>Retry</button></div>}
     {message && <p role="status">{message}</p>}
-    <div className="portal-grid input-categories">
-      {kinds.map((category) => <section className="operations-panel" key={category}>
-        <h2>{category}</h2>
+    <div className="manage-input-grid">
+      {kinds.map((category) => <section className="operations-panel manage-input-panel" key={category}>
+        <h2>{titles[category]}</h2>
+        {canEdit && records.ready && <form className="manage-input-form" onSubmit={(event) => void save(event, category)}>
+          <input aria-label={`Add ${category}`} value={values[category] ?? ""} placeholder={`Add new ${category.toLowerCase()}…`}
+            required maxLength={100} onChange={(event) => setValues({ ...values, [category]: event.target.value })} />
+          <button type="submit" className="detail-button save-eta" disabled={records.busy}>{editing?.kind === category ? "Save" : "Add"}</button>
+          {editing?.kind === category && <button type="button" className="icon-button" aria-label="Cancel edit" onClick={() => {
+            setEditing(null); setValues({ ...values, [category]: "" });
+          }}><X size={16} aria-hidden="true" /></button>}
+        </form>}
         {!records.rows.some((item) => item.kind === category) && <p>No saved names.</p>}
         <ul>{records.rows.filter((item) => item.kind === category).sort((a, b) => a.value.localeCompare(b.value)).map((item) => <li className="manage-input-row" key={item.value}>
           <span>{item.value}</span>
           {canEdit && <div className="intake-actions">
-            <button className="detail-button" type="button" disabled={records.busy} onClick={() => {
-              setEditing(item); setKind(item.kind); setValue(item.value); setMessage("");
-            }}>Edit</button>
-            <button className="detail-button" type="button" disabled={records.busy} onClick={() => {
+            <button className="icon-button" type="button" aria-label={`Edit ${item.value}`} disabled={records.busy} onClick={() => {
+              setEditing(item); setValues({ ...values, [item.kind]: item.value }); setMessage("");
+            }}><Pencil size={14} aria-hidden="true" /></button>
+            <button className="icon-button" type="button" aria-label={`Remove ${item.value}`} disabled={records.busy} onClick={() => {
               if (window.confirm(`Remove ${item.value} from this input list?`)) void records.save(records.rows.filter((row) => row !== item));
-            }}>Remove</button>
+            }}><X size={16} aria-hidden="true" /></button>
           </div>}
         </li>)}</ul>
       </section>)}
     </div>
   </>;
+}
+
+function SectionModal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (!dialog.current?.open) dialog.current?.showModal(); }, []);
+  return <dialog ref={dialog} className="shiptrack-modal shiptrack-wide-modal" aria-label={title} onClose={onClose}>
+    <header className="detail-head"><h2>{title}</h2><button className="icon-button" type="button" aria-label="Close dialog"
+      onClick={onClose}><X size={22} aria-hidden="true" /></button></header>
+    <div className="section-modal-content">{children}</div>
+  </dialog>;
 }
 
 export function chequeExpiry(date: string) {
@@ -184,17 +196,22 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
     && [record.number, record.shippingLine, record.submittedBy].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
 
   return <>
-    <h1>Cheque Tracking</h1>
-    {records.error && <div role="alert" className="arrival-error">{records.error} <button type="button" onClick={() => void records.load()}>Retry</button></div>}
-    <div className="operations-panel cheque-tools">
-      <label>Search cheques<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <label>Cheque status<select value={status} onChange={(event) => setStatus(event.target.value)}>
-        {["All statuses", "Active", "Expiry Soon", "Expired"].map((option) => <option key={option}>{option}</option>)}
-      </select></label>
-      {canEdit && records.ready && <button type="button" className="detail-button save-eta" onClick={() => start("new")}>New Cheque</button>}
+    <PageHeading title="Guarantee Cheque Status" actions={<>
+      <label className="search"><Search size={17} aria-hidden="true" />
+        <input aria-label="Search cheques" placeholder="Search cheque, line, submitted by…" value={query} onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      {canEdit && records.ready && <button type="button" className="detail-button save-eta intake-inline-button" onClick={() => start("new")}>
+        <Plus size={17} aria-hidden="true" /> New Cheque
+      </button>}
+    </>} />
+    {records.error && <div role="alert" className="arrival-error">{records.error} <button type="button" className="detail-button" onClick={() => void records.load()}>Retry</button></div>}
+    <div className="cheque-summary status-tabs">
+      {["All statuses", "Active", "Expiry Soon", "Expired"].map((option) => <button key={option} type="button" aria-pressed={status === option} onClick={() => setStatus(option)}>
+        {option === "All statuses" ? "All" : option} <strong>{option === "All statuses" ? records.rows.length : records.rows.filter((item) => chequeStatus(item.date, today) === option).length}</strong>
+      </button>)}
     </div>
-    {editor && <form className="arrival-form operations-panel cheque-editor" onSubmit={save}>
-      <h2>{editor.mode === "new" ? "New Cheque" : editor.mode === "replace" ? "Replace Cheque" : "Edit Cheque"}</h2>
+    {editor && <SectionModal title={editor.mode === "new" ? "New Cheque" : editor.mode === "replace" ? "Replace Cheque" : "Edit Cheque"} onClose={() => setEditor(null)}>
+      <form className="arrival-form" onSubmit={save}>
       <div className="intake-grid">
         <label>Shipping line<input value={details.shippingLine} required onChange={(event) => setDetails({ ...details, shippingLine: event.target.value })} /></label>
         <label>Cheque number<input value={details.number} required onChange={(event) => setDetails({ ...details, number: event.target.value })} /></label>
@@ -217,22 +234,22 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
         <button type="button" className="detail-button" onClick={() => setEditor(null)}>Cancel</button>
         <button type="submit" className="detail-button save-eta" disabled={records.busy || reading}>Save Cheque</button>
       </div>
-    </form>}
-    <div className="portal-grid input-categories">
-      {results.map((record) => <section key={record.id} className="operations-panel">
-        <h2>{record.shippingLine}</h2><p>{record.number} · {chequeStatus(record.date, today)}</p>
-        <p>Expiry · {formatShipmentDate(chequeExpiry(record.date))}</p>
+      </form>
+    </SectionModal>}
+    <div className="cheque-results">
+      {results.map((record) => <section key={record.id} className="operations-panel cheque-row">
+        <div><h2>{record.shippingLine}</h2><p>{record.number} · {formatShipmentDate(record.date)}</p>
+          <p>Expiry · {formatShipmentDate(chequeExpiry(record.date))}</p></div>
+        <span className={`status ${chequeStatus(record.date, today) === "Expired" ? "documents-urgent" : chequeStatus(record.date, today) === "Expiry Soon" ? "clearance-pending" : "delivered"}`}>{chequeStatus(record.date, today)}</span>
         <div className="intake-actions">
           <button type="button" className="detail-button" onClick={() => setView(record)}>View details</button>
-          {canEdit && <><button type="button" className="detail-button" onClick={() => start("edit", record)}>Edit</button>
-            <button type="button" className="detail-button" onClick={() => start("replace", record)}>Replace</button></>}
+          {canEdit && <><button type="button" className="detail-button" onClick={() => start("edit", record)}><Pencil size={16} aria-hidden="true" /> Edit</button>
+            <button type="button" className="detail-button" onClick={() => start("replace", record)}><RotateCcw size={16} aria-hidden="true" /> Replace</button></>}
         </div>
       </section>)}
     </div>
     {!results.length && records.ready && <p>No cheques match the current filters.</p>}
-    {view && <section className="operations-panel input-categories">
-      <div className="detail-head"><h2>{view.shippingLine} · {view.number}</h2>
-        <button type="button" className="detail-button" onClick={() => setView(null)}>Close details</button></div>
+    {view && !editor && <SectionModal title={`${view.shippingLine} · ${view.number}`} onClose={() => setView(null)}>
       <p>{formatShipmentDate(view.date)} · {view.amount == null ? "Amount pending" : qar.format(view.amount)} · {view.recorded ? "Recorded" : "Not recorded"}</p>
       {view.submittedBy && <p>Submitted by {view.submittedBy}</p>}{view.notes && <p>{view.notes}</p>}
       <h3>Replacement history</h3>
@@ -242,15 +259,17 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
         if (window.confirm(`Delete cheque ${view.number} and its replacement history?`)
           && await records.save(records.rows.filter((row) => row.id !== view.id))) setView(null);
       }}>Delete cheque</button>}
-    </section>}
+    </SectionModal>}
   </>;
 }
 
 export type Theme = "light" | "dark" | "system";
 
-export function AccountProfile({ username, canEdit, theme, onTheme, source }: {
-  username?: string; canEdit: boolean; theme: Theme; onTheme: (theme: Theme) => void; source?: WorkspaceRecords;
+export function AccountProfile({ username, canEdit, theme, onTheme, source, onLogout }: {
+  username?: string; canEdit: boolean; theme: Theme; onTheme: (theme: Theme) => void; source?: WorkspaceRecords; onLogout?: () => Promise<void>;
 }) {
+  const [section, setSection] = useState<"profile" | "security">("profile");
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -270,21 +289,39 @@ export function AccountProfile({ username, canEdit, theme, onTheme, source }: {
   }
 
   return <>
-    <h1>Account &amp; Profile</h1>
-    <section className="operations-panel profile-panel">
-      <h2>{username || "Demo workspace"}</h2>
-      <p>{canEdit ? "Admin" : "User"}</p>
-      <label>Appearance <select value={theme} onChange={(event) => onTheme(event.target.value as Theme)}>
+    <PageHeading title="Account & Profile" actions={<div className="account-identity">
+      <label>Theme <select value={theme} onChange={(event) => onTheme(event.target.value as Theme)}>
         <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
       </select></label>
-    </section>
-    {source && <form className="operations-panel arrival-form profile-panel" onSubmit={change}>
-      <h2>Change Password</h2>
-      <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
-      <label>New password<input name="replacement" type="password" autoComplete="new-password" minLength={6} required /></label>
-      <label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" minLength={6} required /></label>
-      {message && <p role="status">{message}</p>}
-      <button type="submit" className="detail-button save-eta" disabled={busy}>Change password</button>
-    </form>}
+      <span className="account-avatar" aria-hidden="true">{(username || "D").charAt(0).toUpperCase()}</span>
+      <div><strong>{username || "Demo workspace"}</strong><small>{canEdit ? "Administrator" : "Team Member"}</small></div>
+      {onLogout && <button type="button" className="detail-button danger-button" onClick={() => void onLogout()}>Logout</button>}
+    </div>}>Manage workspace access and preferences.</PageHeading>
+    <div className="account-shell">
+      <nav aria-label="Account settings">
+        <button type="button" aria-current={section === "profile" ? "page" : undefined} onClick={() => setSection("profile")}><span aria-hidden="true">👤</span><span><strong>Profile</strong><small>Identity and access</small></span></button>
+        {source && <button type="button" aria-current={section === "security" ? "page" : undefined} onClick={() => setSection("security")}><span aria-hidden="true">🔒</span><span><strong>Security</strong><small>Password access</small></span></button>}
+      </nav>
+      <section className="operations-panel account-details">
+        {section === "profile" ? <>
+          <h2>👤 Profile</h2>
+          <dl><div><dt>Username</dt><dd>{username || "Demo workspace"}</dd></div><div><dt>Role</dt><dd>{canEdit ? "Administrator" : "Team Member"}</dd></div></dl>
+        </> : <>
+          <h2>🔒 Security</h2>
+          <div className="account-password-card"><div><strong>Password</strong><p>Change after current password confirmation.</p></div>
+            <button type="button" className="detail-button save-eta" onClick={() => { setMessage(""); setPasswordOpen(true); }}>Change Password</button>
+          </div>
+        </>}
+      </section>
+    </div>
+    {source && passwordOpen && <SectionModal title="Change Password" onClose={() => setPasswordOpen(false)}>
+      <form className="arrival-form" onSubmit={change}>
+        <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
+        <label>New password<input name="replacement" type="password" autoComplete="new-password" minLength={6} required /></label>
+        <label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" minLength={6} required /></label>
+        {message && <p role="status">{message}</p>}
+        <button type="submit" className="detail-button save-eta" disabled={busy}>Change password</button>
+      </form>
+    </SectionModal>}
   </>;
 }
