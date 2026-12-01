@@ -1,19 +1,17 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Camera, FileUp, Plus, Trash2 } from "lucide-react";
 import { EstimatedFundSummary } from "./estimated-fund-summary";
 import { readShipmentDocument, type DocumentFields, type ShipmentDocumentType } from "./shipment-document-reader";
-import { shipmentModes, shipmentTitle, type Shipment, type ShipmentSnapshot } from "./shipments";
-import type { InputKind, ManagedInput } from "./workspace-records";
-import { restoreDraftFiles, storeDraftFiles } from "./shipment-files";
+import { isDischarged, shipmentChoices, shipmentModes, shipmentStates, shipmentTitle, type Shipment, type ShipmentSnapshot } from "./shipments";
 import { AdditionalVehicleModels, readVehicleModels, type ModelInput } from "./vehicle-models";
 
 const emptyFields = {
   cargo: "", brand: "", model: "", cargoQuantity: "", shipmentMode: "Container",
   billOfLading: "", bookingReference: "", carrier: "", shippingLine: "", vesselImo: "", origin: "", destination: "Hamad Port",
   route: "sea", eta: "", via: "", viaEta: "", twenty: "", forty: "", freightUnits: "",
-  containerNumbers: "", vinNumbers: "", notes: "",
+  containerNumbers: "", vinNumbers: "", notes: "", dischargedOn: "",
 };
 
 type Fields = typeof emptyFields;
@@ -27,41 +25,20 @@ const documentLabels: Record<ShipmentDocumentType, string> = {
 
 type Suggestion = { key: keyof Fields | "invoiceNumber" | "invoiceTotal"; label: string; value: string; selected: boolean };
 
-function restore(key: string): SavedForm {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? "null") as Partial<SavedForm> | null;
-    const fields = { ...emptyFields };
-    for (const name of Object.keys(fields) as (keyof Fields)[]) {
-      if (typeof saved?.fields?.[name] === "string") fields[name] = saved.fields[name];
-    }
-    const invoices = Array.isArray(saved?.invoices) ? saved.invoices.filter((invoice) =>
-      typeof invoice?.invoiceNumber === "string" && typeof invoice?.totalUsd === "string") : [];
-    const models = Array.isArray(saved?.models) ? saved.models.filter((item) =>
-      typeof item?.model === "string" && typeof item?.quantity === "string") : [];
-    return { fields, invoices: invoices.length ? invoices : defaultInvoices, models };
-  } catch {
-    return { fields: emptyFields, invoices: defaultInvoices, models: [] };
-  }
-}
-
 const normalizeRef = (value: string) => value.toUpperCase().replace(/\s/g, "");
 const parseList = (value: string) => [...new Set(value.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
 
-export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave, onCancel, onOpenExisting }: {
-  storageKey: string;
+export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
   shipments: Shipment[];
-  inputs: ManagedInput[];
-  onSaveInput: (kind: InputKind, value: string) => Promise<void>;
-  onSave: (shipment: ShipmentSnapshot, originals: File[]) => Promise<boolean>;
+  onSave: (shipment: ShipmentSnapshot) => Promise<boolean>;
   onCancel: () => void;
   onOpenExisting: (shipment: Shipment) => void;
 }) {
-  const [form, setForm] = useState(() => restore(storageKey));
+  const [form, setForm] = useState<SavedForm>({ fields: emptyFields, invoices: defaultInvoices, models: [] });
+  const [state, setState] = useState<Shipment["state"]>("transit");
   const [docType, setDocType] = useState<ShipmentDocumentType>("billOfLading");
-  const [review, setReview] = useState<{ items: Suggestion[]; source: string }>(() => {
-    try { return JSON.parse(localStorage.getItem(`${storageKey}:review`) ?? "null") ?? { items: [], source: "" }; }
-    catch { return { items: [], source: "" }; }
-  });
+  const [review, setReview] = useState<{ items: Suggestion[]; source: string }>({ items: [], source: "" });
+  const choices = shipmentChoices(shipments);
   const { items: suggestions, source: sourceName } = review;
   const [reading, setReading] = useState(false);
   const [message, setMessage] = useState("");
@@ -69,7 +46,6 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
   const [duplicate, setDuplicate] = useState<Shipment | null>(null);
   const [similar, setSimilar] = useState<Shipment | null>(null);
   const [reviewedQuantity, setReviewedQuantity] = useState(false);
-  const [originals, setOriginals] = useState<File[]>([]);
   const { fields, invoices, models } = form;
   const vehicleModels = fields.cargo === "Vehicles" && models.length
     ? readVehicleModels({ model: fields.model, quantity: fields.cargoQuantity }, models) : null;
@@ -86,25 +62,8 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
       ? { twenty: Number(fields.twenty), forty: Number(fields.forty) } : null,
     invoiceAmountUsd,
   };
-  useEffect(() => {
-    let active = true;
-    void restoreDraftFiles(storageKey).then((items) => { if (active) setOriginals(items); }).catch(() => {});
-    return () => { active = false; };
-  }, [storageKey]);
-
-  async function updateOriginals(items: File[]) {
-    setOriginals(items);
-    try { await storeDraftFiles(storageKey, items); }
-    catch { setError("This browser could not keep the original files after the form closes. Save the shipment before closing."); }
-  }
-
-  function setSuggestions(items: Suggestion[], source = sourceName) {
-    const next = { items, source };
-    setReview(next);
-    try {
-      if (items.length) localStorage.setItem(`${storageKey}:review`, JSON.stringify(next));
-      else localStorage.removeItem(`${storageKey}:review`);
-    } catch { /* Keep suggestions available in the open form. */ }
+  function setSuggestions(items: Suggestion[], source = "") {
+    setReview({ items, source });
   }
 
   function update(next: SavedForm) {
@@ -112,7 +71,6 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
     setDuplicate(null);
     setSimilar(null);
     setReviewedQuantity(false);
-    try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Keep the current form usable. */ }
   }
 
   function setField<K extends keyof Fields>(key: K, value: Fields[K]) {
@@ -127,21 +85,10 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
     return <label>{label}<input value={fields[key]} onChange={(event) => setField(key, event.target.value)} {...options} /></label>;
   }
 
-  function managedInput(key: "brand" | "carrier" | "shippingLine", label: string, kinds: InputKind[]) {
-    const values = [...new Set(inputs.filter((input) => kinds.includes(input.kind)).map((input) => input.value))].sort();
+  function managedInput(key: "brand" | "model" | "carrier" | "shippingLine", label: string) {
     return <div className="intake-managed">
       <label>{label}<input value={fields[key]} list={`intake-${key}`} onChange={(event) => setField(key, event.target.value)} /></label>
-      <datalist id={`intake-${key}`}>{values.map((value) => <option value={value} key={value} />)}</datalist>
-      {fields[key].trim() && !values.some((value) => value.toLowerCase() === fields[key].trim().toLowerCase()) && (
-        <button type="button" className="detail-button" onClick={async () => {
-          try {
-            await onSaveInput(kinds[0], fields[key].trim());
-            setError("");
-          } catch (problem) {
-            setError(problem instanceof Error ? problem.message : "Could not save this name to Manage Inputs.");
-          }
-        }}>Save to {kinds[0]} list</button>
-      )}
+      <datalist id={`intake-${key}`}>{choices[key].map((value) => <option value={value} key={value} />)}</datalist>
     </div>;
   }
 
@@ -153,17 +100,17 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
     setReading(true);
     try {
       const data = await readShipmentDocument(file, docType, setMessage);
-      if (!originals.some((item) => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified)) {
-        await updateOriginals([...originals, file]);
-      }
+      const isQatarPort = !data.dischargePort || /\bhamad\b|\bqaham\b/i.test(data.dischargePort);
       const mapping: [keyof DocumentFields, Suggestion["key"], string][] = [
         ["billOfLading", "billOfLading", "Bill of lading number"],
         ["bookingReference", "bookingReference", "Booking reference"],
         ["origin", "origin", "Port of loading"],
-        ["dischargePort", fields.route === "oman" || !/^(hamad|hamad port|qaham)$/i.test(data.dischargePort ?? "") ? "via" : "destination", "Port of discharge"],
+        ["dischargePort", fields.route === "oman" || !isQatarPort ? "via" : "destination", "Port of discharge"],
         ["carrier", "carrier", "Carrier"],
         ["shippingLine", "shippingLine", "Shipping line"], ["vesselImo", "vesselImo", "Vessel IMO"],
         ["brand", "brand", "Brand"], ["model", "model", "Model"], ["cargoQuantity", "cargoQuantity", "Quantity"],
+        ["cargo", "cargo", "Product type"], ["shipmentMode", "shipmentMode", "Shipment mode"], ["freightUnits", "freightUnits", "Freight unit count"],
+        ["eta", isQatarPort ? "eta" : "viaEta", isQatarPort ? "Qatar ETA" : "Intermediate port ETA"],
         ["containerNumbers", "containerNumbers", "Container numbers"], ["twenty", "twenty", "20 ft containers"], ["forty", "forty", "40 ft containers"],
         ["invoiceNumber", "invoiceNumber", "Invoice number"], ["invoiceTotal", "invoiceTotal", "Invoice total (USD)"],
         ["vinNumbers", "vinNumbers", "VIN list"],
@@ -172,7 +119,8 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
         const value = data[source];
         if (!value) return [];
         const displayedLabel = source === "dischargePort" && key === "via" ? "Intermediate port" : label;
-        return [{ key, label: displayedLabel, value, selected: key === "invoiceNumber" || key === "invoiceTotal" || !fields[key] }];
+        return [{ key, label: displayedLabel, value, selected: key === "invoiceNumber" || key === "invoiceTotal" ||
+          !fields[key] || fields[key] === emptyFields[key] }];
       });
       setSuggestions(found, file.name);
       setMessage(found.length ? "Review the fields below before applying them." : "No matching fields were found. Try a clearer file or enter the details manually.");
@@ -192,12 +140,15 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
       else next[suggestion.key] = suggestion.value;
     }
 
-    const index = invoice.invoiceNumber
+    const matching = invoice.invoiceNumber
       ? invoices.findIndex((item) => normalizeRef(item.invoiceNumber) === normalizeRef(invoice.invoiceNumber)) : -1;
+    const available = invoices.findIndex((item) => !item.invoiceNumber && !item.totalUsd);
+    const incomplete = invoices.length === 1 && !invoice.invoiceNumber && !invoices[0].totalUsd ? 0 : -1;
+    const index = matching >= 0 ? matching : incomplete >= 0 ? incomplete : available;
     const withInvoice = invoice.invoiceNumber || invoice.totalUsd
       ? index >= 0 ? invoices.map((item, position) => position === index ? {
-        invoiceNumber: item.invoiceNumber, totalUsd: invoice.totalUsd || item.totalUsd,
-      } : item) : [...invoices.filter((item) => item.invoiceNumber || item.totalUsd), invoice]
+        invoiceNumber: invoice.invoiceNumber || item.invoiceNumber, totalUsd: invoice.totalUsd || item.totalUsd,
+      } : item) : [...invoices, invoice]
       : invoices;
     update({ ...form, fields: next, invoices: withInvoice });
     setSuggestions([]);
@@ -207,19 +158,14 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (reading || suggestions.length) return;
-    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-    const isDraft = submitter?.value !== "confirmed";
     const text = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, value.trim()])) as Fields;
     setError("");
-    const hasDetails = Object.entries(text).some(([key, value]) => value && value !== emptyFields[key as keyof Fields])
-      || invoices.some(({ invoiceNumber, totalUsd }) => Boolean(invoiceNumber.trim() || totalUsd))
-      || (text.cargo === "Vehicles" && models.some(({ model, quantity }) => Boolean(model.trim() || quantity)));
-    if (!hasDetails) {
-      setError("Enter or import at least one shipment detail before saving.");
+    if (!text.cargo || !text.brand || !Number.isSafeInteger(estimate.cargoQuantity) || !estimate.cargoQuantity || (text.cargo === "Vehicles" && !text.model)) {
+      setError("Enter the product type, brand and quantity, and a model for vehicles.");
       return;
     }
-    if (!isDraft && (!text.cargo || !text.brand || !estimate.cargoQuantity || (text.cargo === "Vehicles" && !text.model))) {
-      setError("Enter the cargo type, brand and quantity, and a model for vehicles. You can save an incomplete shipment as a draft.");
+    if (isDischarged(state) && !text.dischargedOn) {
+      setError("Enter the discharge date for this shipment status.");
       return;
     }
     if (text.cargo === "Vehicles" && models.length && !vehicleModels) {
@@ -255,7 +201,7 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
       if (sameBill) { setSimilar(sameBill); return; }
     }
 
-    const saved = await onSave({
+    await onSave({
       ...estimate,
       cargo: text.cargo || "Vehicles",
       brand: text.brand,
@@ -269,26 +215,51 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
       carrier: text.carrier,
       shippingLine: text.shippingLine,
       vesselImo: text.vesselImo,
-      state: "transit",
+      state,
+      dischargedOn: isDischarged(state) ? text.dischargedOn : "",
       eta: text.eta,
       connection: text.via ? { port: text.via, eta: text.viaEta } : null,
-      entryStatus: isDraft ? "draft" : "confirmed",
       landViaOman: text.route === "oman",
       containerNumbers, vinNumbers, notes: text.notes,
       invoiceItems: invoices.filter(({ invoiceNumber, totalUsd }) => invoiceNumber.trim() || totalUsd).map(({ invoiceNumber, totalUsd }) => ({
         number: invoiceNumber.trim(), amountUsd: totalUsd ? Number(totalUsd) : null,
       })),
-    }, originals);
-    if (saved) {
-      try { localStorage.removeItem(storageKey); } catch { /* No stored draft to remove. */ }
-      setSuggestions([]);
-      await storeDraftFiles(storageKey, []).catch(() => {});
-    }
+    });
   }
 
   return <form className="arrival-form intake-form" onSubmit={save}>
+
+
+    <fieldset className="intake-section">
+      <legend>Cargo Information</legend>
+      <div className="intake-grid">
+        {managedInput("brand", "Brand")}
+        <label>Product Type<select value={fields.cargo} onChange={(event) => setField("cargo", event.target.value)}>
+          <option value="">Select cargo type</option><option>Vehicles</option><option>Spare Parts</option>
+        </select></label>
+        {fields.cargo !== "Spare Parts" && managedInput("model", "Model")}
+        {input("cargoQuantity", fields.cargo === "Spare Parts" ? "Package count (PKG)" : "Vehicle quantity", { type: "number", min: "1" })}
+        <label>Shipment mode<select value={fields.shipmentMode} onChange={(event) => setField("shipmentMode", event.target.value)}>
+          {shipmentModes.map((mode) => <option key={mode}>{mode}</option>)}
+        </select></label>
+        {fields.shipmentMode !== "RORO" && input("freightUnits", fields.shipmentMode === "LCL" ? "Chargeable freight units" : "Container count", { type: "number", min: "1" })}
+        {fields.shipmentMode === "Container" && input("twenty", "20 ft containers", { type: "number", min: "0" })}
+        {fields.shipmentMode === "Container" && input("forty", "40 ft containers", { type: "number", min: "0" })}
+        {input("billOfLading", "BL Number", { placeholder: "e.g. OOLU1234567" })}
+        {input("bookingReference", "Booking Ref", { placeholder: "e.g. BK123456" })}
+      </div>
+      {fields.cargo === "Vehicles" && <AdditionalVehicleModels entries={models} onChange={(entries) => update({ ...form, models: entries })} />}
+      {fields.shipmentMode === "Container" && <label>Container numbers <span className="intake-hint">Optional · one per line</span>
+        <textarea rows={3} value={fields.containerNumbers} onChange={(event) => setField("containerNumbers", event.target.value)} />
+      </label>}
+      {fields.cargo !== "Spare Parts" && <label>VIN list <span className="intake-hint">Optional · one per line</span>
+        <textarea rows={3} value={fields.vinNumbers} onChange={(event) => setField("vinNumbers", event.target.value)} />
+      </label>}
+    </fieldset>
+
     <details className="intake-import" open={suggestions.length > 0 || undefined}>
       <summary><Camera size={18} aria-hidden="true" /> Document autofill</summary>
+      <p className="intake-hint">Files are read on this device and are never attached to the shipment.</p>
       <div className="intake-import-controls">
         <label>Document type
           <select value={docType} disabled={reading} onChange={(event) => {
@@ -298,7 +269,7 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
           </select>
         </label>
         <label className="intake-file"><FileUp size={17} aria-hidden="true" /> Upload document
-          <input type="file" disabled={reading} accept={docType === "vinList" ? ".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.csv,.txt" : ".pdf,.png,.jpg,.jpeg,.webp,.txt"}
+          <input type="file" disabled={reading} accept="application/pdf,image/*,.xlsx,.csv,.txt,.docx"
             onChange={(event) => { void readFile(event.target.files?.[0]); event.target.value = ""; }} />
         </label>
         <label className="intake-file"><Camera size={17} aria-hidden="true" /> Scan with camera
@@ -321,43 +292,16 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
           <button type="button" className="detail-button save-eta" disabled={!suggestions.some(({ selected }) => selected)} onClick={applySuggestions}>Apply selected fields</button>
         </div>
       </div>}
-      {originals.length > 0 && <ul className="intake-originals" aria-label="Original files">
-        {originals.map((file, index) => <li key={`${file.name}-${index}`}><span>{file.name}</span>
-          <button type="button" className="detail-button" disabled={reading}
-            onClick={() => void updateOriginals(originals.filter((_, position) => position !== index))}>Remove file</button></li>)}
-      </ul>}
     </details>
-
-    <fieldset className="intake-section">
-      <legend>Cargo Information</legend>
-      <div className="intake-grid">
-        {managedInput("brand", "Brand", ["Brand"])}
-        <label>Product Type<select value={fields.cargo} onChange={(event) => setField("cargo", event.target.value)}>
-          <option value="">Select cargo type</option><option>Vehicles</option><option>Spare Parts</option>
-        </select></label>
-        {fields.cargo !== "Spare Parts" && input("model", "Model")}
-        {input("cargoQuantity", fields.cargo === "Spare Parts" ? "Package count (PKG)" : "Vehicle quantity", { type: "number", min: "1" })}
-        <label>Shipment mode<select value={fields.shipmentMode} onChange={(event) => setField("shipmentMode", event.target.value)}>
-          {shipmentModes.map((mode) => <option key={mode}>{mode}</option>)}
-        </select></label>
-        {fields.shipmentMode !== "RORO" && input("freightUnits", fields.shipmentMode === "LCL" ? "Chargeable freight units" : "Container count", { type: "number", min: "1" })}
-        {fields.shipmentMode === "Container" && input("twenty", "20 ft containers", { type: "number", min: "0" })}
-        {fields.shipmentMode === "Container" && input("forty", "40 ft containers", { type: "number", min: "0" })}
-        {input("billOfLading", "BL Number", { placeholder: "e.g. OOLU1234567" })}
-        {input("bookingReference", "Booking Ref", { placeholder: "e.g. BK123456" })}
-      </div>
-      {fields.cargo === "Vehicles" && <AdditionalVehicleModels entries={models} onChange={(entries) => update({ ...form, models: entries })} />}
-      {fields.shipmentMode === "Container" && <label>Container numbers <span className="intake-hint">Optional · one per line</span>
-        <textarea rows={3} value={fields.containerNumbers} onChange={(event) => setField("containerNumbers", event.target.value)} />
-      </label>}
-      {fields.cargo !== "Spare Parts" && <label>VIN list <span className="intake-hint">Optional · one per line</span>
-        <textarea rows={3} value={fields.vinNumbers} onChange={(event) => setField("vinNumbers", event.target.value)} />
-      </label>}
-    </fieldset>
 
     <fieldset className="intake-section intake-status-section">
       <legend>Dates and Status</legend>
       <div className="intake-grid">
+        <label>Shipment status<select value={state} onChange={(event) => setState(event.target.value as Shipment["state"])}>
+          {Object.entries(shipmentStates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select></label>
+        {isDischarged(state) && <label>Discharge date<input type="date" required
+          value={fields.dischargedOn} onChange={(event) => setField("dischargedOn", event.target.value)} /></label>}
         {input("eta", "Qatar ETA (Est. Arrival)", { type: "date" })}
         {input("viaEta", "Intermediate port ETA", { type: "date" })}
       </div>
@@ -379,15 +323,16 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
     <fieldset className="intake-section">
       <legend>Shipping Line (Local Agent)</legend>
       <div className="intake-grid">
-        {managedInput("shippingLine", "Shipping Line", ["Shipping Line"])}
-        {managedInput("carrier", "Carrier / Agent", ["Carrier"])}
+        {managedInput("shippingLine", "Shipping Line")}
+        {managedInput("carrier", "Carrier / Agent")}
       </div>
     </fieldset>
 
     <fieldset className="intake-section">
       <legend>Financial Documentation &amp; Estimates</legend>
+      <datalist id="new-invoice-numbers">{choices.invoiceNumber.map((number) => <option key={number} value={number} />)}</datalist>
       {invoices.map((invoice, index) => <div className="intake-invoice" key={index}>
-        <label>Invoice number<input value={invoice.invoiceNumber} onChange={(event) => setInvoice(index, { invoiceNumber: event.target.value })} /></label>
+        <label>Invoice number<input list="new-invoice-numbers" value={invoice.invoiceNumber} onChange={(event) => setInvoice(index, { invoiceNumber: event.target.value })} /></label>
         <label>Foreign Amount (USD)<input type="number" step=".01" min=".01" value={invoice.totalUsd} onChange={(event) => setInvoice(index, { totalUsd: event.target.value })} /></label>
         {invoices.length > 1 && <button type="button" className="icon-button" aria-label={`Remove invoice ${index + 1}`}
           onClick={() => update({ ...form, invoices: invoices.filter((_, position) => position !== index) })}><Trash2 size={17} aria-hidden="true" /></button>}
@@ -409,15 +354,7 @@ export function NewShipment({ storageKey, shipments, inputs, onSaveInput, onSave
       </div>
     </div>}
     <div className="intake-actions intake-footer">
-      <button type="button" className="detail-button" disabled={reading} onClick={async () => {
-        if (!window.confirm("Discard this unsaved shipment form and its queued documents?")) return;
-        try { localStorage.removeItem(storageKey); } catch { /* No stored form to remove. */ }
-        setSuggestions([]);
-        await storeDraftFiles(storageKey, []).catch(() => {});
-        onCancel();
-      }}>Discard Form</button>
       <button type="button" className="detail-button" onClick={onCancel}>Close</button>
-      <button type="submit" className="detail-button" value="draft" disabled={reading || !!suggestions.length}>Save Draft</button>
       <button type="submit" className="detail-button save-eta" value="confirmed" disabled={reading || !!suggestions.length}>Save Shipment</button>
     </div>
   </form>;

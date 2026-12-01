@@ -5,13 +5,13 @@ import { createClient, type Session, type SupabaseClient } from "@supabase/supab
 import { ShipmentBoard } from "./shipment-board";
 import { ShipTrackLogin } from "./shiptrack-login";
 import { ShipTrackBrand } from "./shiptrack-ui";
-import type { Shipment } from "./shipments";
+import { normalizeShipment, type ShipmentSnapshot } from "./shipments";
 import type { WorkspaceRecord } from "./workspace-records";
 
 type ShipmentRow = {
   reference: string;
   revision: number;
-  snapshot: Omit<Shipment, "reference">;
+  snapshot: ShipmentSnapshot;
 };
 
 type Database = {
@@ -115,7 +115,7 @@ function AuthenticatedWorkspace({ client }: { client: SupabaseClient<Database> }
 
   if (session === null) return <SignIn client={client} />;
   if (!session || loadedUser !== userId || workspace.kind === "loading") {
-    return <WorkspaceMessage>Loading CargoTrack…</WorkspaceMessage>;
+    return <div className="workspace-awaiting-session" aria-busy="true" />;
   }
   if (workspace.kind !== "ready") {
     return <WorkspaceMessage>
@@ -128,36 +128,25 @@ function AuthenticatedWorkspace({ client }: { client: SupabaseClient<Database> }
     </WorkspaceMessage>;
   }
 
+  const username = session.user.email?.split("@")[0] || session.user.id;
+
+  function audit(snapshot: ShipmentSnapshot, creating = false) {
+    const now = new Date().toISOString();
+    return { ...snapshot, ...(creating ? { createdBy: username, createdAt: now } : {}), updatedBy: username, updatedAt: now };
+  }
+
+  function discardRows(reference?: string) {
+    setWorkspace((current) => current.kind === "ready"
+      ? { ...current, rows: reference ? current.rows.filter((row) => row.reference !== reference) : [] }
+      : current);
+  }
+
   return <ShipmentBoard key={session.user.id} database={{
-    shipments: workspace.rows.map((row) => ({ ...row.snapshot, reference: row.reference })),
-    userId: session.user.id,
+    shipments: workspace.rows.map((row) => normalizeShipment(row.snapshot, row.reference)),
     canEdit: workspace.canEdit,
     signOut,
     actionError,
-    username: session.user.email?.split("@")[0] ?? "",
-    uploadAttachment: async (reference, file) => {
-      if (!workspace.canEdit) throw new Error("Admin access required.");
-      if (file.size > 25 * 1024 * 1024) throw new Error("Choose a file of 25 MB or less.");
-      const filename = file.name.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 120);
-      const { error } = await client.storage.from("cargotrack-documents")
-        .upload(`${reference}/${crypto.randomUUID()}_${filename}`, file);
-      if (error) throw new Error("Could not attach the document.");
-    },
-    listAttachments: async (reference) => {
-      const { data, error } = await client.storage.from("cargotrack-documents").list(reference, { limit: 100 });
-      if (error) throw new Error("Could not load the document list.");
-      return data.filter((item) => item.id).map((item) => item.name);
-    },
-    downloadAttachment: async (reference, name) => {
-      const { data, error } = await client.storage.from("cargotrack-documents").download(`${reference}/${name}`);
-      if (error) throw new Error("Could not download the document.");
-      const objectUrl = URL.createObjectURL(data);
-      const anchor = document.createElement("a");
-      anchor.href = objectUrl;
-      anchor.download = name.slice(name.indexOf("_") + 1);
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
-    },
+    username,
     loadRecord: async (name) => {
       const { data, error } = await client.from("workspace_records").select("name, revision, snapshot").eq("name", name).single();
       if (error) throw new Error("The workspace records could not be loaded.");
@@ -182,7 +171,7 @@ function AuthenticatedWorkspace({ client }: { client: SupabaseClient<Database> }
       const { reference, ...snapshot } = shipment;
       const existing = workspace.rows.find((row) => row.reference === reference);
       if (!existing || !workspace.canEdit) throw new Error("This shipment cannot be edited.");
-      const { data, error } = await client.from("shipments").update({ snapshot })
+      const { data, error } = await client.from("shipments").update({ snapshot: audit(snapshot) })
         .eq("reference", reference).eq("revision", existing.revision)
         .select("reference, revision, snapshot").maybeSingle();
       if (error) throw new Error("Could not save the shipment. Check your access and try again.");
@@ -191,17 +180,32 @@ function AuthenticatedWorkspace({ client }: { client: SupabaseClient<Database> }
         ? { ...current, rows: current.rows.map((row) => row.reference === reference ? data : row) }
         : current);
     },
+    remove: async (reference) => {
+      if (!workspace.canEdit) throw new Error("Admin access required.");
+      const existing = workspace.rows.find((row) => row.reference === reference);
+      if (!existing) throw new Error("This shipment is no longer in the register.");
+      const { error, count } = await client.from("shipments").delete({ count: "exact" })
+        .eq("reference", reference).eq("revision", existing.revision);
+      if (error || count !== 1) throw new Error("Could not delete the shipment. Refresh the register and try again.");
+      discardRows(reference);
+    },
+    removeAll: async () => {
+      if (!workspace.canEdit) throw new Error("Admin access required.");
+      const { error, count } = await client.from("shipments").delete({ count: "exact" }).gt("id", 0);
+      if (error || (count === 0 && workspace.rows.length)) throw new Error("Could not delete the shipments. Refresh the register and try again.");
+      discardRows();
+    },
     create: async (snapshot) => {
       if (!workspace.canEdit) throw new Error("Admin access required.");
-      const { data, error } = await client.from("shipments").insert({ snapshot })
+      const { data, error } = await client.from("shipments").insert({ snapshot: audit(snapshot, true) })
         .select("reference, revision, snapshot").single();
       if (error) throw new Error("Could not save the shipment. Check your access and try again.");
       setWorkspace((current) => current.kind === "ready" ? { ...current, rows: [...current.rows, data] } : current);
-      return { ...data.snapshot, reference: data.reference };
+      return normalizeShipment(data.snapshot, data.reference);
     },
     createMany: async (snapshots) => {
       if (!workspace.canEdit) throw new Error("Admin access required.");
-      const { data, error } = await client.from("shipments").insert(snapshots.map((snapshot) => ({ snapshot })))
+      const { data, error } = await client.from("shipments").insert(snapshots.map((snapshot) => ({ snapshot: audit(snapshot, true) })))
         .select("reference, revision, snapshot");
       if (error) throw new Error("Could not import shipments. The workbook was not saved.");
       setWorkspace((current) => current.kind === "ready" ? { ...current, rows: [...current.rows, ...data] } : current);

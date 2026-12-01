@@ -8,13 +8,21 @@ import { formatShipmentDate, shipmentContainerCount, shipmentStates, shipmentTit
 
 const amount = (value: number) => value.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const quantity = (shipment: Shipment) => shipment.cargoQuantity ?? 0;
+const audiences = { management: "Management", finance: "Finance", sales: "Sales" } as const;
+type Audience = keyof typeof audiences;
+
+export function reportDates(today: string, latestEta: string, year: string, from: string, to: string) {
+  return year
+    ? { start: `${year}-01-01`, end: `${year}-12-31` }
+    : { start: from || (today ? `${today.slice(0, 4)}-01-01` : ""), end: to || latestEta || today };
+}
 
 export function analyticsForPeriod(shipments: Shipment[], start: string, end: string, today: string) {
   const inPeriod = (value?: string) => Boolean(value && value >= start && value <= end);
   const discharged = shipments.filter((shipment) => inPeriod(shipment.dischargedOn)).sort((a, b) => a.dischargedOn!.localeCompare(b.dischargedOn!));
   const groups = new Map<string, Map<string, { shipment: Shipment; quantity: number }[]>>();
   const months = new Map<string, number>();
-  const totals = { vehicles: 0, packages: 0, containers: 0, invoices: 0, fund: 0 };
+  const totals = { vehicles: 0, packages: 0, containers: 0, invoices: 0, fund: 0, missingInvoices: 0, missingEstimates: 0 };
   for (const shipment of discharged) {
     const month = shipment.dischargedOn!.slice(0, 7);
     months.set(month, (months.get(month) ?? 0) + 1);
@@ -33,10 +41,12 @@ export function analyticsForPeriod(shipments: Shipment[], start: string, end: st
     }
     if ((shipment.shipmentMode ?? "Container") === "Container") totals.containers += shipmentContainerCount(shipment);
     totals.invoices += shipment.invoiceAmountUsd ?? 0;
-    totals.fund += calculateEstimatedFund(shipment)?.total ?? 0;
+    const estimate = calculateEstimatedFund(shipment);
+    if (!shipment.invoiceAmountUsd) totals.missingInvoices++;
+    if (!estimate) totals.missingEstimates++;
+    totals.fund += estimate?.total ?? 0;
   }
   const events = {
-    arrivals: shipments.filter((shipment) => inPeriod(shipment.arrivedOn)).length,
     clearances: shipments.filter((shipment) => inPeriod(shipment.clearedOn)).length,
     deliveries: shipments.filter((shipment) => inPeriod(shipment.deliveredOn)).length,
     closures: shipments.filter((shipment) => inPeriod(shipment.closedOn)).length,
@@ -48,7 +58,7 @@ export function analyticsForPeriod(shipments: Shipment[], start: string, end: st
   return { discharged, groups, months, totals, events, forecast, followUp };
 }
 
-async function exportReport(report: ReturnType<typeof analyticsForPeriod>, start: string, end: string, today: string) {
+async function exportReport(report: ReturnType<typeof analyticsForPeriod>, start: string, end: string, today: string, audience: Audience) {
   const [{ jsPDF }, { autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const doc = new jsPDF({ format: "a4" });
   const width = doc.internal.pageSize.getWidth();
@@ -57,11 +67,13 @@ async function exportReport(report: ReturnType<typeof analyticsForPeriod>, start
   doc.rect(0, 0, width, 25, "F");
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(18);
-  doc.text("AHA CargoTrack | Operations Report", 14, 16);
+  doc.text(`AHA CargoTrack | ${audiences[audience]} Report`, 14, 16);
   doc.setTextColor(21, 38, 54);
   doc.setFontSize(10);
   doc.text(`Reporting period  ${start} to ${end}    |    Generated ${today} (Qatar)`, 14, y);
-  y += 8;
+  y += 6;
+  doc.text("Qatar inbound shipments | Actual volume uses recorded discharge dates.", 14, y);
+  y += 9;
 
   function table(title: string, head: string[], body: (string | number)[][]) {
     if (y > 250) { doc.addPage(); y = 20; }
@@ -78,8 +90,11 @@ async function exportReport(report: ReturnType<typeof analyticsForPeriod>, start
   const { totals, discharged, events } = report;
   table("Executive Summary", ["Measure", "Result"], [
     ["Actual discharges", discharged.length], ["Vehicles", totals.vehicles], ["Spare parts packages", totals.packages],
-    ["Containers", totals.containers], ["Commercial invoices (USD)", amount(totals.invoices)],
-    ["Estimated fund (QAR)", amount(totals.fund)],
+    ["Containers", totals.containers], ["Upcoming in-transit shipments", report.forecast.length],
+    ...(audience === "sales" ? [] : [
+      ["Commercial invoices (USD)", amount(totals.invoices)], ["Estimated fund (QAR)", amount(totals.fund)],
+      ["Discharges with missing invoice values", totals.missingInvoices], ["Discharges without an estimate", totals.missingEstimates],
+    ]),
   ]);
   if (report.months.size) {
     if (y + report.months.size * 9 > 260) { doc.addPage(); y = 20; }
@@ -93,20 +108,27 @@ async function exportReport(report: ReturnType<typeof analyticsForPeriod>, start
     }
     y += 6;
   }
-  table("Operational events recorded in period", ["Event", "Shipments"],
-    [["Arrivals", events.arrivals], ["Clearances", events.clearances], ["Deliveries", events.deliveries], ["Closures", events.closures]]);
-  table("Vehicle quantities by brand and model", ["Brand", "Model", "Vehicles"],
+  if (audience !== "sales") table("Operational events recorded in period", ["Event", "Shipments"],
+    [["Discharges", discharged.length], ["Clearances", events.clearances], ["Deliveries", events.deliveries], ["Closures", events.closures]]);
+  if (audience !== "finance") table("Vehicle quantities by brand and model", ["Brand", "Model", "Vehicles"],
     [...report.groups.entries()].flatMap(([brand, models]) => [...models.entries()].map(([model, rows]) => [
       brand, model, rows.reduce((sum, entry) => sum + entry.quantity, 0),
     ])));
-  table("Forecast within report dates", ["Shipment", "Qatar ETA", "Mode"],
-    report.forecast.map((shipment) => [shipmentTitle(shipment), shipment.eta, shipment.shipmentMode ?? "Container"]));
-  table(`ETA follow-ups as of ${today}`, ["Shipment", "Qatar ETA"],
+  if (audience !== "finance") table("Forecast within report dates", ["Shipment", "Qatar ETA", "Mode", "Qty"],
+    report.forecast.map((shipment) => [shipmentTitle(shipment), shipment.eta, shipment.shipmentMode ?? "Container", quantity(shipment)]));
+  if (audience === "management") table(`ETA follow-ups as of ${today}`, ["Shipment", "Qatar ETA"],
     report.followUp.map((shipment) => [shipmentTitle(shipment), shipment.eta || "Pending"]));
-  table("Shipment appendix | Actual discharges", ["Shipment · B/L", "Discharged", "Cargo / qty", "Status", "Invoice USD", "Est. QAR"],
+  if (audience === "finance") table("Invoice and estimated cost register", ["Shipment / B/L", "Discharged", "Invoice no.", "Invoice USD", "CIF QAR", "Duty QAR", "Est. QAR"],
+    discharged.map((shipment) => {
+      const estimate = calculateEstimatedFund(shipment);
+      return [`${shipmentTitle(shipment)} / ${shipment.billOfLading || "-"}`, shipment.dischargedOn ?? "",
+        shipment.invoiceItems?.map((item) => item.number).filter(Boolean).join(", ") || "-",
+        shipment.invoiceAmountUsd == null ? "-" : amount(shipment.invoiceAmountUsd),
+        estimate ? amount(estimate.cif) : "-", estimate ? amount(estimate.duty) : "-", estimate ? amount(estimate.total) : "-"];
+    }));
+  else table("Shipment register | Actual discharges", ["Shipment / B/L", "Discharged", "Cargo / qty", "Status"],
     discharged.map((shipment) => [`${shipmentTitle(shipment)} / ${shipment.billOfLading || "-"}`, shipment.dischargedOn ?? "",
-      `${shipment.cargo} / ${quantity(shipment)}`, shipmentStates[shipment.state], shipment.invoiceAmountUsd == null ? "-" : amount(shipment.invoiceAmountUsd),
-      calculateEstimatedFund(shipment) ? amount(calculateEstimatedFund(shipment)!.total) : "-"]));
+      `${shipment.cargo} / ${quantity(shipment)}`, shipmentStates[shipment.state]]));
 
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page++) {
@@ -116,18 +138,21 @@ async function exportReport(report: ReturnType<typeof analyticsForPeriod>, start
     doc.text(`AHA CargoTrack   |   ${start} - ${end}`, 14, 288);
     doc.text(`${page} / ${pageCount}`, width - 14, 288, { align: "right" });
   }
-  doc.save(`AHA-CargoTrack-${start}-to-${end}.pdf`);
+  doc.save(`AHA-CargoTrack-${audience}-${start}-to-${end}.pdf`);
 }
 
 export function ShipmentAnalytics({ shipments, today, onView }: { shipments: Shipment[]; today: string; onView: (shipment: Shipment) => void }) {
+  const [year, setYear] = useState("");
+  const [audience, setAudience] = useState<Audience>("management");
   const [startInput, setStart] = useState("");
   const [endInput, setEnd] = useState("");
   const [focus, setFocus] = useState<{ brand: string; model?: string } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [message, setMessage] = useState("");
   const latest = shipments.reduce((max, shipment) => shipment.state === "transit" && shipment.eta > max ? shipment.eta : max, "");
-  const start = startInput || (today ? `${today.slice(0, 4)}-01-01` : "");
-  const end = endInput || latest || today;
+  const years = [...new Set([today, ...shipments.flatMap(({ dischargedOn, eta }) => [dischargedOn, eta])]
+    .flatMap((date) => date ? [date.slice(0, 4)] : []))].sort().reverse();
+  const { start, end } = reportDates(today, latest, year, startInput, endInput);
   const valid = Boolean(start && end && start <= end);
   const report = analyticsForPeriod(valid ? shipments : [], start, end, today);
   const { totals } = report;
@@ -139,11 +164,18 @@ export function ShipmentAnalytics({ shipments, today, onView }: { shipments: Shi
   return <>
     <PageHeading title="Shipment Analytics" />
     <section className="operations-panel analytics-controls">
-      <label>From<input type="date" value={startInput} onChange={(event) => { setStart(event.target.value); setFocus(null); }} /></label>
-      <label>To<input type="date" value={endInput} onChange={(event) => { setEnd(event.target.value); setFocus(null); }} /></label>
+      <label>Period<select value={year} onChange={(event) => { setYear(event.target.value); setFocus(null); }}>
+        <option value="">Custom dates</option>
+        {years.map((value) => <option key={value} value={value}>{value}</option>)}
+      </select></label>
+      {!year && <><label>From<input type="date" value={startInput} onChange={(event) => { setStart(event.target.value); setFocus(null); }} /></label>
+      <label>To<input type="date" value={endInput} onChange={(event) => { setEnd(event.target.value); setFocus(null); }} /></label></>}
+      <label>PDF audience<select value={audience} onChange={(event) => setAudience(event.target.value as Audience)}>
+        {Object.entries(audiences).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+      </select></label>
       <button type="button" className="detail-button save-eta intake-inline-button" disabled={!valid || exporting} onClick={async () => {
         setExporting(true); setMessage("");
-        try { await exportReport(report, start, end, today); }
+        try { await exportReport(report, start, end, today, audience); }
         catch { setMessage("Could not generate the PDF. Try again."); }
         finally { setExporting(false); }
       }}><Download size={17} aria-hidden="true" /> {exporting ? "Preparing PDF…" : "Export PDF"}</button>

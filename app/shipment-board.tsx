@@ -1,30 +1,30 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CalendarClock, ListFilter, Pencil, Plus, Search, X } from "lucide-react";
-import { InspectionPlanner } from "./inspection-planner";
+import { ListFilter, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { EstimatedFundSummary } from "./estimated-fund-summary";
-import { calendarDaysUntil, hamadLastFreeDay, nextCalendarDay } from "./inspection-plan";
+import { nextCalendarDay } from "./inspection-plan";
 import { arrivalStopDetails, qatarCalendarDay } from "./arrival-review";
 import { NeedsAttention } from "./needs-attention";
 import { NewShipment } from "./new-shipment";
 import { ShipmentAnalytics } from "./shipment-analytics";
 import { trackingPortal, TrackingPortals } from "./tracking-portals";
-import { AccountProfile, ChequeTracking, ManageInputs, type Theme } from "./workspace-sections";
-import type { InputKind, ManagedInput, WorkspaceRecords } from "./workspace-records";
+import { AccountProfile, ChequeTracking, type Theme } from "./workspace-sections";
+import type { WorkspaceRecords } from "./workspace-records";
 import { dashboardGroups, OperationsDashboard, type DashboardGroup } from "./operations-dashboard";
-import { clearanceStates, demoShipments, formatShipmentDate, isDelivered, shipmentCanReceived, shipmentClearance, shipmentContainerCount, shipmentIsDraft, shipmentStates, shipmentTitle, type ArrivalStop, type Shipment, type ShipmentSnapshot } from "./shipments";
+import { clearanceStates, demoShipments, formatShortShipmentDate, formatShipmentDate, normalizeShipment, shipmentCanReceived, shipmentClearance, shipmentContainerCount, shipmentStates, shipmentTitle, type ArrivalStop, type Shipment, type ShipmentSnapshot } from "./shipments";
 import { ShipmentArrival, ShipmentArrivalForm } from "./shipment-arrival";
 import { ShipmentDocumentsForm } from "./shipment-documents";
 import { ShipmentEdit } from "./shipment-edit";
-import { ShipmentFiles, pendingAttachmentKey, storeDraftFiles, type ShipmentFilesAccess } from "./shipment-files";
-import { ShipmentSpreadsheet } from "./shipment-spreadsheet";
+import { downloadShipmentTemplate, ShipmentSpreadsheet } from "./shipment-spreadsheet";
+import { documentsWarning, shipmentFreeDays, shipmentNotifications } from "./shipment-warnings";
 import { ShipTrackShell, type WorkspacePage } from "./shiptrack-shell";
 import { PageHeading, ShipmentBrand } from "./shiptrack-ui";
 
-const states: Shipment["state"][] = ["port", "berthed", "arrived", "transit", "delivered", "closed"];
+const states: Shipment["state"][] = ["port", "transit", "delivered", "closed"];
 const shipmentStorageKey = "aha-cargotrack-demo-arrivals";
-const dialogTitles = { details: "", create: "New Shipment", eta: "Edit ETA", planner: "Inspection Planner", edit: "Edit Shipment", record: "Record Arrival", documents: "Edit Documents" };
+const dialogTitles = { details: "", create: "New Shipment", eta: "Edit ETA", edit: "Edit Shipment", documents: "Edit Documents" };
+const demoDeletedKey = "aha-cargotrack-demo-deleted";
 const demoCreatedKey = "aha-cargotrack-demo-shipments";
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const shipmentFilters = [
@@ -40,9 +40,8 @@ const shipmentFilters = [
 
 type ShipmentFilters = Partial<Record<(typeof shipmentFilters)[number]["key"], string>>;
 
-type DatabaseWorkspace = WorkspaceRecords & ShipmentFilesAccess & {
+type DatabaseWorkspace = WorkspaceRecords & {
   shipments: Shipment[];
-  userId: string;
   username: string;
   canEdit: boolean;
   signOut: () => Promise<void>;
@@ -50,13 +49,14 @@ type DatabaseWorkspace = WorkspaceRecords & ShipmentFilesAccess & {
   save: (shipment: Shipment) => Promise<void>;
   create: (snapshot: ShipmentSnapshot) => Promise<Shipment>;
   createMany: (snapshots: ShipmentSnapshot[]) => Promise<void>;
+  remove: (reference: string) => Promise<void>;
+  removeAll: () => Promise<void>;
 };
 
 export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
-  const [page, setPage] = useState<WorkspacePage>("dashboard");
+  const [page, setPage] = useState<WorkspacePage>("shipments");
   const [collapsed, setCollapsed] = useState(false);
   const [theme, setTheme] = useState<Theme>("dark");
-  const [inputs, setInputs] = useState<ManagedInput[]>([]);
   const [trackingMessage, setTrackingMessage] = useState("");
   const [dashboardGroup, setDashboardGroup] = useState<DashboardGroup>("total");
   const [query, setQuery] = useState("");
@@ -66,6 +66,12 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
   const [dialogPage, setDialogPage] = useState<keyof typeof dialogTitles>("details");
   const [shipmentChanges, setShipmentChanges] = useState<Record<string, Partial<Shipment>>>({});
   const [createdDemo, setCreatedDemo] = useState<Shipment[]>([]);
+  const [deletedDemo, setDeletedDemo] = useState<string[]>([]);
+  const [pendingDelete, setPendingDelete] = useState<Shipment | "all" | null>(null);
+  const [deleteText, setDeleteText] = useState("");
+  const [showNotifications, setShowNotifications] = useState(false);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const backdropPressed = useRef(false);
   const [selectedStop, setSelectedStop] = useState<ArrivalStop>("destination");
   const [today, setToday] = useState("");
   const [reviewMessage, setReviewMessage] = useState("");
@@ -96,18 +102,6 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
     };
   }, [theme]);
   useEffect(() => {
-    let active = true;
-    if (database) void database.loadRecord("inputs").then((record) => {
-      if (active) setInputs(record.snapshot as ManagedInput[]);
-    }).catch(() => { if (active) setInputs([]); });
-    else {
-      try { setInputs(JSON.parse(localStorage.getItem("aha-cargotrack-demo-inputs") ?? "null")?.snapshot ?? []); }
-      catch { setInputs([]); }
-    }
-    return () => { active = false; };
-  }, [page, database?.userId]);
-
-  useEffect(() => {
     if (!isDemo) return;
     try {
       const saved = localStorage.getItem(shipmentStorageKey);
@@ -115,6 +109,8 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
       if (plans && typeof plans === "object" && !Array.isArray(plans)) setShipmentChanges(plans);
       const created = JSON.parse(localStorage.getItem(demoCreatedKey) ?? "[]");
       if (Array.isArray(created)) setCreatedDemo(created);
+      const deleted = JSON.parse(localStorage.getItem(demoDeletedKey) ?? "[]");
+      if (Array.isArray(deleted)) setDeletedDemo(deleted);
     } catch {
       // The demo still works when browser storage is unavailable.
     }
@@ -131,16 +127,25 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
     };
   }, []);
 
-  const shipments = database?.shipments ?? [...demoShipments, ...createdDemo].map((shipment) => ({
-    ...shipment,
-    ...shipmentChanges[shipment.reference],
-  }));
+  const shipments = database?.shipments ?? [...demoShipments, ...createdDemo]
+    .filter((shipment) => !deletedDemo.includes(shipment.reference))
+    .map((shipment) => normalizeShipment({ ...shipment, ...shipmentChanges[shipment.reference] }, shipment.reference));
+
+  useEffect(() => {
+    if (pendingDelete && !deleteDialog.current?.open) deleteDialog.current?.showModal();
+  }, [pendingDelete]);
+
+  useEffect(() => {
+    if (page !== "dashboard" || !showNotifications) return;
+    document.getElementById("eta-review-title")?.scrollIntoView({ block: "start", behavior: "instant" });
+    setShowNotifications(false);
+  }, [page, showNotifications]);
 
   const needle = query.trim().toLowerCase();
   const visibleShipments = shipments.filter((shipment) => {
     const matchesState = selectedState === "all" || shipment.state === selectedState;
     const searchableValues = [
-      shipment.reference, shipment.draftReference, shipmentTitle(shipment), shipment.cargo, shipment.brand, shipment.model,
+      shipment.reference, shipmentTitle(shipment), shipment.cargo, shipment.brand, shipment.model,
       shipment.origin, shipment.destination, shipment.carrier, shipment.connection?.port, shipment.shipmentMode,
       shipment.billOfLading, shipment.bookingReference, shipment.notes, shipment.shippingLine, shipment.vesselImo, ...(shipment.containerNumbers ?? []),
       ...(shipment.vinNumbers ?? []), ...(shipment.invoiceItems ?? []).map((invoice) => invoice.number),
@@ -226,7 +231,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
     if (await persistShipment(selectedShipment, changes)) dialogRef.current?.close();
   }
 
-  async function createShipment(snapshot: ShipmentSnapshot, originals: File[]) {
+  async function createShipment(snapshot: ShipmentSnapshot) {
     if (!canEdit) return false;
     return runWrite(async () => {
       const shipment = database ? await database.create(snapshot)
@@ -236,36 +241,36 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
         setCreatedDemo(created);
         try { localStorage.setItem(demoCreatedKey, JSON.stringify(created)); } catch { /* Keep the current session usable. */ }
       }
-      if (database && originals.length) {
-        const attempts = await Promise.allSettled(originals.map((file) => database.uploadAttachment(shipment.reference, file)));
-        const failed = originals.filter((_, index) => attempts[index].status === "rejected");
-        if (failed.length) {
-          try {
-            await storeDraftFiles(pendingAttachmentKey(database.userId, shipment.reference), failed);
-            setWriteError("The shipment was saved. Retry the remaining original files from Attached documents.");
-          } catch {
-            setWriteError("The shipment was saved. Re-select any missing files under Attached documents.");
-          }
-        }
-      }
       openRegister("total");
       setSelectedShipment(shipment);
       setDialogPage("details");
     });
   }
 
-  async function saveInput(kind: InputKind, value: string) {
-    const append = (entries: ManagedInput[]) => entries.some((entry) => entry.kind === kind && entry.value.toLowerCase() === value.toLowerCase())
-      ? entries : [...entries, { kind, value }];
-    if (database) {
-      const record = await database.loadRecord("inputs");
-      const next = await database.saveRecord({ ...record, snapshot: append(record.snapshot as ManagedInput[]) });
-      setInputs(next.snapshot as ManagedInput[]);
-    } else {
-      const next = append(inputs);
-      localStorage.setItem("aha-cargotrack-demo-inputs", JSON.stringify({ name: "inputs", revision: 1, snapshot: next }));
-      setInputs(next);
-    }
+  function requestDelete(target: Shipment | "all") {
+    if (!canEdit || savingRef.current) return;
+    setDeleteText("");
+    setWriteError("");
+    setPendingDelete(target);
+  }
+
+  async function confirmDelete() {
+    if (!canEdit || !pendingDelete || (pendingDelete === "all" && deleteText !== "DELETE ALL")) return;
+    const target = pendingDelete;
+    const deleted = await runWrite(async () => {
+      if (database) {
+        if (target === "all") await database.removeAll();
+        else await database.remove(target.reference);
+      } else {
+        const references = target === "all" ? shipments.map((shipment) => shipment.reference) : [target.reference];
+        const next = [...new Set([...deletedDemo, ...references])];
+        setDeletedDemo(next);
+        try { localStorage.setItem(demoDeletedKey, JSON.stringify(next)); } catch { /* Session fallback. */ }
+      }
+    });
+    if (!deleted) return;
+    deleteDialog.current?.close();
+    if (selectedShipment && (target === "all" || target.reference === selectedShipment.reference)) dialogRef.current?.close();
   }
 
   async function importShipments(snapshots: ShipmentSnapshot[]) {
@@ -280,7 +285,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
     });
   }
 
-  async function reviewArrival(shipment: Shipment, stop: ArrivalStop, action: "update" | "record" | "remind") {
+  async function reviewArrival(shipment: Shipment, stop: ArrivalStop, action: "update" | "remind") {
     if (!canEdit || savingRef.current) return;
     setWriteError("");
     setReviewMessage("");
@@ -293,7 +298,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
       return;
     }
     setSelectedStop(stop);
-    setDialogPage(action === "record" ? "record" : "eta");
+    setDialogPage("eta");
     setSelectedShipment(shipment);
   }
 
@@ -309,13 +314,14 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
           setCollapsed(next);
           try { localStorage.setItem("aha-cargotrack-sidebar", next ? "collapsed" : "expanded"); } catch { /* Session preference. */ }
         }}
+        notifications={shipmentNotifications(shipments, today)} onNotifications={() => { setPage("dashboard"); setShowNotifications(true); }}
         stats={[
           { label: "Total", value: shipments.length, color: "blue", onClick: () => openRegister("total") },
           { label: "In Transit", value: shipments.filter(dashboardGroups.transit.matches).length, color: "indigo", onClick: () => openRegister("transit") },
           { label: "Pending Clearance", value: shipments.filter(dashboardGroups.pending.matches).length, color: "amber", onClick: () => openRegister("pending") },
         ]}>
         {database?.actionError && <p role="alert">{database.actionError}</p>}
-        {!selectedShipment && writeError && <p className="arrival-error" role="alert">{writeError}</p>}
+        {!selectedShipment && !pendingDelete && writeError && <p className="arrival-error" role="alert">{writeError}</p>}
         {page === "dashboard" ? <OperationsDashboard shipments={shipments} today={today} onOpenRegister={openRegister} onView={openShipment}>
           {today && <NeedsAttention shipments={shipments} today={today} message={reviewMessage} onAction={reviewArrival} canEdit={canEdit}
           onViewDetails={openShipment} onEditDocuments={(shipment) => openShipment(shipment, "documents")}
@@ -334,6 +340,8 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
             {canEdit && <button className="detail-button save-eta intake-inline-button" type="button" onClick={() => {
               setSelectedShipment(null); setWriteError(""); setDialogPage("create");
             }}><Plus size={17} aria-hidden="true" /> New Shipment</button>}
+            {canEdit && shipments.length > 0 && <button type="button" className="detail-button danger-button"
+              onClick={() => requestDelete("all")}><Trash2 size={16} aria-hidden="true" /> Delete All</button>}
           </>}>Grouped by Operational Status</PageHeading>
           <section className="register-tools" aria-label="Shipment filters">
             <div className="status-tabs" aria-label="Shipment status">
@@ -372,31 +380,31 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                 <h2>{shipmentStates[state]} <span>{entries.length}</span></h2>
                 <ul>{entries.map((shipment) => {
                   const clearance = shipmentClearance(shipment);
-                  const remaining = !isDelivered(state) && shipment.dischargedOn && shipment.destinationCountry === "QA" && /^hamad(?: port)?$/i.test(shipment.destination.trim())
-                    ? calendarDaysUntil(today, hamadLastFreeDay(shipment.dischargedOn)) : NaN;
-                  const due = calendarDaysUntil(today, shipment.eta);
-                  const docsMissing = !shipment.originalDocumentsReceived && !isDelivered(state);
+                  const freeDays = shipmentFreeDays(shipment, today);
+                  const docs = documentsWarning(shipment, today);
                   return <li key={shipment.reference} className="shiptrack-shipment-card">
                     <ShipmentBrand brand={shipment.brand} />
                     <div className="shiptrack-shipment-main">
                       <div className="shiptrack-badges">
                         <span className={`status ${state}`}>{shipmentStates[state]}</span>
                         {clearance && <span className={`status clearance-${clearance}`}>{clearanceStates[clearance]}</span>}
-                        {shipmentIsDraft(shipment) && <span className="status draft">Draft</span>}
-                        {Number.isFinite(remaining) && <span className={`status ${remaining <= 0 ? "documents-urgent" : "clearance-pending"}`}>
-                          {remaining < 0 ? "Free days expired" : remaining === 0 ? "Last free day today" : `${remaining} free days left`}
+                        {freeDays && <span className={`status warning-${freeDays.tone}`}>
+                          {freeDays.days < 0 ? "Port: free days expired" : freeDays.days === 0 ? "Port: last free day today"
+                            : `Port: ${freeDays.days} ${freeDays.days === 1 ? "day" : "days"} left`}
                         </span>}
                       </div>
                       <h3><button type="button" className="shipment-title-button shipment-card-link" onClick={() => openShipment(shipment)}>{shipmentTitle(shipment)}</button></h3>
-                      {shipment.dischargedOn && <p className="shipment-card-date">ATD · {formatShipmentDate(shipment.dischargedOn)}</p>}
-                      <ShipmentArrival shipment={shipment} onEdit={canEdit ? () => openShipment(shipment, "eta") : undefined} />
+                      {shipment.dischargedOn ? <p className="shipment-card-date">ATD: {formatShortShipmentDate(shipment.dischargedOn)}</p>
+                        : <ShipmentArrival shipment={shipment} onEdit={canEdit ? () => openShipment(shipment, "eta") : undefined} />}
                       {shipment.billOfLading && <p className="shipment-card-bill">BL No. {shipment.billOfLading}</p>}
                       <p className="shipment-card-route">{[shipment.carrier, shipment.shipmentMode ?? "Container", [shipment.origin, shipment.destination].filter(Boolean).join(" → ")].filter(Boolean).join(" · ")}</p>
                     </div>
                     <div className="shiptrack-shipment-actions">
-                      {docsMissing && <span className={`status ${due <= 7 ? "documents-urgent" : due <= 14 ? "clearance-pending" : "shiptrack-docs-pending"}`}>Original docs not received</span>}
-                      {canEdit && <button type="button" className="icon-button" aria-label={`Edit ${shipmentTitle(shipment)}`} title="Edit shipment"
-                        onClick={() => openShipment(shipment, "edit")}><Pencil size={16} aria-hidden="true" /></button>}
+                      {docs && <span className={`status docs-alert warning-${docs}`}>Original docs not received</span>}
+                      {canEdit && <><button type="button" className="icon-button" aria-label={`Edit ${shipmentTitle(shipment)}`} title="Edit shipment"
+                        onClick={() => openShipment(shipment, "edit")}><Pencil size={16} aria-hidden="true" /></button>
+                        <button type="button" className="icon-button delete-shipment" aria-label={`Delete ${shipmentTitle(shipment)}`} title="Delete shipment"
+                          onClick={() => requestDelete(shipment)}><Trash2 size={16} aria-hidden="true" /></button></>}
                     </div>
                   </li>;
                 })}</ul>
@@ -405,16 +413,25 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
             {!visibleShipments.length && <div className="shiptrack-empty"><Search size={32} aria-hidden="true" /><p>No shipments match your search.</p></div>}
           </section>
         </> : page === "tracking" ? <TrackingPortals />
-          : page === "inputs" ? <ManageInputs source={database} canEdit={canEdit} />
             : page === "cheques" ? <ChequeTracking source={database} canEdit={canEdit} today={today} />
               : page === "analytics" ? <ShipmentAnalytics shipments={shipments} today={today} onView={openShipment} />
-                : <AccountProfile username={database?.username} canEdit={canEdit} source={database} onLogout={database?.signOut} theme={theme} onTheme={(next) => {
+                : <AccountProfile onDownloadTemplate={downloadShipmentTemplate} username={database?.username} canEdit={canEdit} source={database} onLogout={database?.signOut} theme={theme} onTheme={(next) => {
                   setTheme(next);
                   try { localStorage.setItem("aha-cargotrack-appearance", next); } catch { /* Session preference. */ }
                 }} />}
       </ShipTrackShell>
-      <dialog ref={dialogRef} className={`shiptrack-modal${["planner", "create", "edit", "details"].includes(dialogPage) ? " shiptrack-wide-modal" : ""}`}
-        aria-labelledby="detail-title" onCancel={(event) => { if (savingRef.current) event.preventDefault(); }}
+      <dialog ref={dialogRef} className={`shiptrack-modal${["create", "edit", "details"].includes(dialogPage) ? " shiptrack-wide-modal" : ""}`}
+        aria-labelledby="detail-title"
+        onPointerDown={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          backdropPressed.current = event.target === event.currentTarget &&
+            (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom);
+        }}
+        onClick={(event) => {
+          if (backdropPressed.current && event.target === event.currentTarget && !savingRef.current) event.currentTarget.close();
+          backdropPressed.current = false;
+        }}
+        onCancel={(event) => { if (savingRef.current) event.preventDefault(); }}
         onClose={() => { setDialogPage("details"); setSelectedShipment(null); setWriteError(""); }}>
         {dialogPage === "create" && <>
           <div className="detail-head"><h2 id="detail-title">New Shipment</h2>
@@ -424,8 +441,8 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
           {writeError && <p className="arrival-error" role="alert">{writeError}</p>}
           {saving && <p role="status">Saving…</p>}
           <fieldset className="workspace-dialog-content" disabled={saving}>
-            <NewShipment storageKey={`aha-cargotrack-new-shipment:${database?.userId ?? "demo"}`} shipments={shipments} inputs={inputs}
-              onSave={createShipment} onSaveInput={saveInput} onCancel={() => dialogRef.current?.close()} onOpenExisting={openShipment} />
+            <NewShipment shipments={shipments} onSave={createShipment}
+              onCancel={() => dialogRef.current?.close()} onOpenExisting={openShipment} />
           </fieldset>
         </>}
         {selectedShipment && <>
@@ -441,33 +458,12 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
             <ShipmentArrivalForm shipment={selectedShipment} focusStop={selectedStop} onSave={saveShipment}
               onCancel={() => dialogRef.current?.close()} />
           )}
-          {dialogPage === "record" && (
-            <form className="arrival-form" onSubmit={(event) => {
-              event.preventDefault();
-              const arrivedOn = String(new FormData(event.currentTarget).get("arrivedOn") ?? "");
-              if (!arrivedOn || arrivedOn > qatarCalendarDay()) return;
-              if (selectedStop === "intermediate" && selectedShipment.connection) {
-                saveShipment({ connection: { ...selectedShipment.connection, arrivedOn } });
-              } else if (selectedStop === "destination") {
-                saveShipment({ arrivedOn, state: "arrived" });
-              }
-            }}>
-              <label>Actual arrival at {arrivalStopDetails(selectedShipment, selectedStop)?.port}
-                <input name="arrivedOn" type="date" required defaultValue={today} max={today} autoFocus />
-              </label>
-              <div className="arrival-actions">
-                <button type="button" className="detail-button" onClick={() => dialogRef.current?.close()}>Cancel</button>
-                <button type="submit" className="detail-button save-eta">Save Arrival</button>
-              </div>
-            </form>
-          )}
           {dialogPage === "edit" && (
-            <ShipmentEdit shipment={selectedShipment} onSave={saveShipment} onCancel={() => setDialogPage("details")} />
+            <ShipmentEdit shipments={shipments} shipment={selectedShipment} onSave={saveShipment} onCancel={() => setDialogPage("details")} />
           )}
           {dialogPage === "documents" && (
             <ShipmentDocumentsForm shipment={selectedShipment} onSave={saveShipment} onCancel={() => dialogRef.current?.close()} />
           )}
-          {dialogPage === "planner" && <InspectionPlanner shipment={selectedShipment} />}
           {dialogPage === "details" && (
             <>
               <section className="shipment-detail-hero">
@@ -476,12 +472,18 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                   <div className="shiptrack-badges">
                     <span className={`status ${selectedShipment.state}`}>{shipmentStates[selectedShipment.state]}</span>
                     {selectedClearance && <span className={`status clearance-${selectedClearance}`}>{clearanceStates[selectedClearance]}</span>}
-                    {shipmentIsDraft(selectedShipment) && <span className="status draft">Draft</span>}
                   </div>
                   <h3>{shipmentTitle(selectedShipment)}</h3>
                   <ShipmentArrival shipment={selectedShipment} onEdit={canEdit ? () => setDialogPage("eta") : undefined} />
                 </div>
-                {canEdit && <button type="button" className="detail-button save-eta" onClick={() => setDialogPage("edit")}><Pencil size={16} aria-hidden="true" /> Edit Shipment</button>}
+                {canEdit && <div className="detail-admin-actions">
+                  <button type="button" className="detail-button save-eta" onClick={() => setDialogPage("edit")}><Pencil size={16} aria-hidden="true" /> Edit Shipment</button>
+                  <button type="button" className="detail-button danger-button" onClick={() => requestDelete(selectedShipment)}><Trash2 size={16} aria-hidden="true" /> Delete Shipment</button>
+                </div>}
+                {(selectedShipment.updatedBy || selectedShipment.createdBy) && <p className="shipment-audit">
+                  {selectedShipment.updatedBy ? `Last edited by ${selectedShipment.updatedBy}` : `Created by ${selectedShipment.createdBy}`}
+                  {(selectedShipment.updatedAt || selectedShipment.createdAt) && ` · ${formatShipmentDate(selectedShipment.updatedAt || selectedShipment.createdAt || "")}`}
+                </p>}
               </section>
               <div className="detail-grid">
                 <section className="shipment-detail-section">
@@ -525,10 +527,6 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                 <section className="shipment-detail-section">
                   <h3>Dates and Status</h3>
                   <dl>
-                {selectedShipment.arrivedOn && <div><dt>Actual arrival</dt><dd>{formatShipmentDate(selectedShipment.arrivedOn)}</dd></div>}
-                {selectedShipment.connection?.arrivedOn && (
-                  <div><dt>Arrival at {selectedShipment.connection.port}</dt><dd>{formatShipmentDate(selectedShipment.connection.arrivedOn)}</dd></div>
-                )}
                 {selectedClearance && <>
                   <div><dt>Discharged</dt><dd>{formatShipmentDate(selectedShipment.dischargedOn!)}</dd></div>
                   <div><dt>Clearance</dt><dd>{clearanceStates[selectedClearance]}</dd></div>
@@ -554,12 +552,13 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
               </div>
               {(selectedShipment.billOfLading || !!selectedShipment.containerNumbers?.length || selectedShipment.vesselImo) && <div className="shipment-actions">
                 {selectedTracking && selectedShipment.billOfLading && <a href={selectedTracking[1]} target="_blank" rel="noopener noreferrer" className="detail-button"
-                  onClick={() => void navigator.clipboard.writeText(selectedShipment.billOfLading!).then(
-                    () => setTrackingMessage("Bill of lading copied."), () => setTrackingMessage("Unable to copy automatically. Use Copy B/L."),
-                  )}>Track Shipment</a>}
-                {selectedShipment.billOfLading && <button type="button" className="detail-button" onClick={() => void navigator.clipboard.writeText(selectedShipment.billOfLading!).then(
-                  () => setTrackingMessage("Bill of lading copied."), () => setTrackingMessage("Could not copy the bill of lading."),
-                )}>Copy B/L</button>}
+                  onClick={() => {
+                    if (!navigator.clipboard) { setTrackingMessage(`B/L ${selectedShipment.billOfLading}`); return; }
+                    void navigator.clipboard.writeText(selectedShipment.billOfLading!).then(
+                      () => setTrackingMessage("Bill of lading copied."),
+                      () => setTrackingMessage(`Could not copy automatically. B/L ${selectedShipment.billOfLading}`),
+                    );
+                  }}>Track Shipment</a>}
                 {!!selectedShipment.containerNumbers?.length && <button type="button" className="detail-button" onClick={() => void navigator.clipboard.writeText(selectedShipment.containerNumbers!.join("\n")).then(
                   () => setTrackingMessage("Container numbers copied."), () => setTrackingMessage("Could not copy the container numbers."),
                 )}>Copy containers</button>}
@@ -568,21 +567,29 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                   target="_blank" rel="noopener noreferrer" className="detail-button">Track Vessel</a>}
               </div>}
               {trackingMessage && <p role="status">{trackingMessage}</p>}
-              {database && <ShipmentFiles key={selectedShipment.reference} source={database}
-                reference={selectedShipment.reference} userId={database.userId} canEdit={canEdit} />}
-              {selectedShipment.invoiceAmountUsd != null && <EstimatedFundSummary inputs={selectedShipment} />}
-              <div className="shipment-actions">
-                {!isDelivered(selectedShipment.state) &&
-                  selectedShipment.destinationCountry === "QA" && selectedShipment.destination.trim().toLowerCase() === "hamad port" && (
-                    <button type="button" className="detail-button planner-launch" onClick={() => setDialogPage("planner")}>
-                      <CalendarClock size={18} aria-hidden="true" /> Inspection Planner
-                    </button>
-                )}
-              </div>
+              <EstimatedFundSummary inputs={selectedShipment} />
             </>
           )}
           </fieldset>
         </>}
+      </dialog>
+      <dialog ref={deleteDialog} className="shiptrack-modal delete-confirmation" aria-labelledby="shipment-delete-title"
+        onCancel={(event) => { if (savingRef.current) event.preventDefault(); }}
+        onClose={() => { setPendingDelete(null); setWriteError(""); }}>
+        {pendingDelete && <form className="arrival-form" onSubmit={(event) => { event.preventDefault(); void confirmDelete(); }}>
+          <header className="detail-head"><h2 id="shipment-delete-title">{pendingDelete === "all" ? "Delete all shipments?" : "Delete shipment?"}</h2></header>
+          <p>{pendingDelete === "all" ? "This permanently removes every shipment, including records outside your current filters."
+            : `This permanently removes ${shipmentTitle(pendingDelete)}.`}</p>
+          {pendingDelete === "all" && <label>Type DELETE ALL to confirm<input value={deleteText} onChange={(event) => setDeleteText(event.target.value)}
+            autoComplete="off" disabled={saving} required /></label>}
+          {writeError && <p className="arrival-error" role="alert">{writeError}</p>}
+          <div className="arrival-actions">
+            <button type="button" className="detail-button" disabled={saving} onClick={() => deleteDialog.current?.close()}>Cancel</button>
+            <button type="submit" className="detail-button danger-button" disabled={saving || (pendingDelete === "all" && deleteText !== "DELETE ALL")}>
+              {saving ? "Deleting…" : pendingDelete === "all" ? "Delete all shipments" : "Delete shipment"}
+            </button>
+          </div>
+        </form>}
       </dialog>
     </>
   );

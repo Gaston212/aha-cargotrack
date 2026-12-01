@@ -6,7 +6,7 @@ import { clearanceStates, isDischarged, shipmentModes, shipmentStates, type Ship
 const columns = [
   "Shipment Status", "Clearance", "Brand", "Model", "Product Type", "Quantity", "Shipment Mode", "Units Count",
   "BL Number", "Booking Ref", "Shipping Line", "Carrier", "IMO Number", "POL", "POD", "ETA (YYYY-MM-DD)",
-  "Discharge Date ATD (YYYY-MM-DD)", "Invoice No", "Foreign Amount USD", "Original Docs (Yes/No)", "CAN Received (Yes/No)", "Notes",
+  "Discharge Date ATD (YYYY-MM-DD)", "Invoice No", "Foreign Amount USD", "Original Docs (Yes/No)", "CAN Received (Yes/No)", "Notes", "Invoices (Numbers)", "Invoices (USD Amounts)",
 ];
 
 const keyFor = (bill?: string, quantity?: number | null) =>
@@ -40,10 +40,12 @@ export function shipmentSpreadsheetRows(rows: unknown[][], existing: Shipment[])
     const brand = text("Brand"), cargo = text("Product Type"), model = text("Model");
     const cargoQuantity = Number(text("Quantity"));
     const billOfLading = text("BL Number");
-    const stateText = text("Shipment Status", "Status");
-    const state = (Object.entries(shipmentStates).find(([, label]) => label.toLowerCase() === stateText.toLowerCase())?.[0] ?? (stateText ? "" : "transit")) as Shipment["state"] | "";
+    const stateText = text("Shipment Status", "Status").toLowerCase();
     const discharge = read("Discharge Date ATD (YYYY-MM-DD)", "ATD");
     const dischargedOn = xlsxDate(discharge);
+    const knownState = Object.entries(shipmentStates).find(([key, label]) => key === stateText || label.toLowerCase() === stateText)?.[0] as Shipment["state"] | undefined;
+    const legacyState = /^(?:arrived(?: at port)?|berthed(?: at port)?|at port)$/.test(stateText);
+    const state = knownState ?? (legacyState || !stateText ? (dischargedOn ? "port" : "transit") : "");
     const etaValue = read("ETA (YYYY-MM-DD)", "ETA");
     const eta = xlsxDate(etaValue);
     if (!brand || !["Vehicles", "Spare Parts"].includes(cargo) || (cargo === "Vehicles" && !model)
@@ -56,8 +58,21 @@ export function shipmentSpreadsheetRows(rows: unknown[][], existing: Shipment[])
     if (key && seen.has(key)) { rejected.push(`Row ${index + 2}: matching B/L and quantity already exists.`); continue; }
     if (key) seen.add(key);
 
-    const invoiceNumber = text("Invoice No"), invoiceAmount = Number(text("Foreign Amount USD", "Foreign Amount (USD)").replace(/[, ]/g, ""));
-    const invoiceAmountUsd = Number.isFinite(invoiceAmount) && invoiceAmount > 0 ? invoiceAmount : null;
+    const parseInvoiceAmount = (value: string) => {
+      const amount = Number(value.replace(/[, ]/g, ""));
+      return Number.isFinite(amount) && amount > 0 ? amount : null;
+    };
+    const invoiceNumber = text("Invoice No");
+    const legacyInvoiceAmount = parseInvoiceAmount(text("Foreign Amount USD", "Foreign Amount (USD)"));
+    const invoiceNumbers = String(read("Invoices (Numbers)") ?? "").split(/\r?\n/);
+    const invoiceAmounts = String(read("Invoices (USD Amounts)") ?? "").split(/\r?\n/);
+    const invoiceItems = Array.from({ length: Math.max(invoiceNumbers.length, invoiceAmounts.length) }, (_, position) => ({
+      number: invoiceNumbers[position]?.trim() ?? "", amountUsd: parseInvoiceAmount(invoiceAmounts[position] ?? ""),
+    })).filter(({ number, amountUsd }) => number || amountUsd != null);
+    if (!invoiceItems.length && invoiceNumber) invoiceItems.push({ number: invoiceNumber, amountUsd: legacyInvoiceAmount });
+    const invoiceAmountUsd = invoiceItems.length
+      ? (Number(invoiceItems.reduce((sum, item) => sum + (item.amountUsd ?? 0), 0).toFixed(2)) || null)
+      : legacyInvoiceAmount;
     const units = Number(text("Units Count"));
     const pod = text("POD");
     const vesselImo = text("IMO Number", "IMO");
@@ -69,16 +84,20 @@ export function shipmentSpreadsheetRows(rows: unknown[][], existing: Shipment[])
       shipmentMode: shipmentModes.find((mode) => mode === text("Shipment Mode")) ?? "Container",
       freightUnits: Number.isSafeInteger(units) && units > 0 ? units : null,
       origin: text("POL"), destination: !pod || /hamad/i.test(pod) ? "Hamad Port" : pod, destinationCountry: "QA",
-      carrier: text("Carrier"), shippingLine: text("Shipping Line"), bookingReference: text("Booking Ref"),
+      carrier: text("Carrier", "Carrier / Agent"), shippingLine: text("Shipping Line", "Shipping Line (Local Agent)"), bookingReference: text("Booking Ref"),
       vesselImo: /^\d{7}$/.test(vesselImo) ? vesselImo : "",
       notes: text("Notes"), invoiceAmountUsd,
-      invoiceItems: invoiceNumber ? [{ number: invoiceNumber, amountUsd: invoiceAmountUsd }] : [],
+      invoiceItems,
       originalDocumentsReceived: /^yes$/i.test(text("Original Docs (Yes/No)", "Docs Received")),
       canReceived: /^yes$/i.test(text("CAN Received (Yes/No)", "CAN Received")),
-      entryStatus: "confirmed",
     });
   }
   return { shipments, rejected };
+}
+
+export async function downloadShipmentTemplate() {
+  const { default: writeExcel } = await import("write-excel-file/browser");
+  await writeExcel([columns]).toFile("AHA-ShipTrack-Shipment-Import-Template.xlsx");
 }
 
 export function ShipmentSpreadsheet({ filtered, all, canEdit, onImport }: {
@@ -112,6 +131,8 @@ export function ShipmentSpreadsheet({ filtered, all, canEdit, onImport }: {
         shipment.bookingReference ?? "", shipment.shippingLine ?? "", shipment.carrier, shipment.vesselImo ?? "", shipment.origin, shipment.destination,
         shipment.eta, shipment.dischargedOn ?? "", shipment.invoiceItems?.[0]?.number ?? "", shipment.invoiceAmountUsd ?? null,
         shipment.originalDocumentsReceived ? "Yes" : "No", shipment.canReceived ? "Yes" : "No", shipment.notes ?? "",
+        shipment.invoiceItems?.map((item) => item.number).join("\n") ?? "",
+        shipment.invoiceItems?.map((item) => item.amountUsd ?? "").join("\n") ?? "",
       ])]).toFile("AHA-CargoTrack-Shipments.xlsx");
     } catch { setMessage("Could not export the workbook."); }
     finally { setBusy(false); }

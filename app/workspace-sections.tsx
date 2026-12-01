@@ -6,9 +6,9 @@ import { PageHeading } from "./shiptrack-ui";
 import { calendarDaysUntil } from "./inspection-plan";
 import { readShipmentDocument } from "./shipment-document-reader";
 import { formatShipmentDate } from "./shipments";
-import type { ChequeDetails, ChequeRecord, InputKind, ManagedInput, RecordName, WorkspaceRecord, WorkspaceRecords } from "./workspace-records";
+import type { ChequeDetails, ChequeRecord, RecordName, WorkspaceRecord, WorkspaceRecords } from "./workspace-records";
 
-function useRecords<T extends ManagedInput[] | ChequeRecord[]>(name: RecordName, source?: WorkspaceRecords) {
+function useRecords<T extends ChequeRecord[]>(name: RecordName, source?: WorkspaceRecords) {
   const [record, setRecord] = useState<WorkspaceRecord | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -41,63 +41,6 @@ function useRecords<T extends ManagedInput[] | ChequeRecord[]>(name: RecordName,
     } finally { setBusy(false); }
   }
   return { rows: (record?.snapshot ?? []) as T, ready: Boolean(record), busy, error, load, save };
-}
-
-const kinds: InputKind[] = ["Brand", "Carrier", "Shipping Line"];
-
-export function ManageInputs({ source, canEdit }: { source?: WorkspaceRecords; canEdit: boolean }) {
-  const records = useRecords<ManagedInput[]>("inputs", source);
-  const [values, setValues] = useState<Partial<Record<InputKind, string>>>({});
-  const [editing, setEditing] = useState<ManagedInput | null>(null);
-  const [message, setMessage] = useState("");
-
-  async function save(event: FormEvent<HTMLFormElement>, category: InputKind) {
-    event.preventDefault();
-    const name = values[category]?.trim();
-    if (!name || !canEdit) return;
-    const isEditing = (item: ManagedInput) => item.kind === category && editing?.kind === category && item.value === editing.value;
-    if (records.rows.some((item) => !isEditing(item) && item.kind === category && item.value.toLowerCase() === name.toLowerCase())) {
-      setMessage("This name already exists.");
-      return;
-    }
-    if (await records.save([...records.rows.filter((item) => !isEditing(item)), { kind: category, value: name }])) {
-      setMessage("Saved.");
-      setValues((current) => ({ ...current, [category]: "" }));
-      if (editing?.kind === category) setEditing(null);
-    }
-  }
-
-  const titles: Record<InputKind, string> = { Brand: "Brands", Carrier: "Carriers / Agents", "Shipping Line": "Shipping Lines (Local Agent)" };
-  return <>
-    <PageHeading title="Manage Inputs" />
-    {records.error && <div role="alert" className="arrival-error">{records.error} <button type="button" className="detail-button" onClick={() => void records.load()}>Retry</button></div>}
-    {message && <p role="status">{message}</p>}
-    <div className="manage-input-grid">
-      {kinds.map((category) => <section className="operations-panel manage-input-panel" key={category}>
-        <h2>{titles[category]}</h2>
-        {canEdit && records.ready && <form className="manage-input-form" onSubmit={(event) => void save(event, category)}>
-          <input aria-label={`Add ${category}`} value={values[category] ?? ""} placeholder={`Add new ${category.toLowerCase()}…`}
-            required maxLength={100} onChange={(event) => setValues({ ...values, [category]: event.target.value })} />
-          <button type="submit" className="detail-button save-eta" disabled={records.busy}>{editing?.kind === category ? "Save" : "Add"}</button>
-          {editing?.kind === category && <button type="button" className="icon-button" aria-label="Cancel edit" onClick={() => {
-            setEditing(null); setValues({ ...values, [category]: "" });
-          }}><X size={16} aria-hidden="true" /></button>}
-        </form>}
-        {!records.rows.some((item) => item.kind === category) && <p>No saved names.</p>}
-        <ul>{records.rows.filter((item) => item.kind === category).sort((a, b) => a.value.localeCompare(b.value)).map((item) => <li className="manage-input-row" key={item.value}>
-          <span>{item.value}</span>
-          {canEdit && <div className="intake-actions">
-            <button className="icon-button" type="button" aria-label={`Edit ${item.value}`} disabled={records.busy} onClick={() => {
-              setEditing(item); setValues({ ...values, [item.kind]: item.value }); setMessage("");
-            }}><Pencil size={14} aria-hidden="true" /></button>
-            <button className="icon-button" type="button" aria-label={`Remove ${item.value}`} disabled={records.busy} onClick={() => {
-              if (window.confirm(`Remove ${item.value} from this input list?`)) void records.save(records.rows.filter((row) => row !== item));
-            }}><X size={16} aria-hidden="true" /></button>
-          </div>}
-        </li>)}</ul>
-      </section>)}
-    </div>
-  </>;
 }
 
 function SectionModal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
@@ -265,10 +208,10 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
 
 export type Theme = "light" | "dark" | "system";
 
-export function AccountProfile({ username, canEdit, theme, onTheme, source, onLogout }: {
-  username?: string; canEdit: boolean; theme: Theme; onTheme: (theme: Theme) => void; source?: WorkspaceRecords; onLogout?: () => Promise<void>;
+export function AccountProfile({ username, canEdit, theme, onTheme, source, onLogout, onDownloadTemplate }: {
+  username?: string; canEdit: boolean; theme: Theme; onTheme: (theme: Theme) => void; source?: WorkspaceRecords; onLogout?: () => Promise<void>; onDownloadTemplate: () => Promise<void>;
 }) {
-  const [section, setSection] = useState<"profile" | "security">("profile");
+  const [section, setSection] = useState<"profile" | "security" | "excel">("profile");
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -300,12 +243,23 @@ export function AccountProfile({ username, canEdit, theme, onTheme, source, onLo
     <div className="account-shell">
       <nav aria-label="Account settings">
         <button type="button" aria-current={section === "profile" ? "page" : undefined} onClick={() => setSection("profile")}><span aria-hidden="true">👤</span><span><strong>Profile</strong><small>Identity and access</small></span></button>
+        <button type="button" aria-current={section === "excel" ? "page" : undefined} onClick={() => { setSection("excel"); setMessage(""); }}>
+          <span aria-hidden="true">📄</span><span><strong>Excel Template</strong><small>Shipment import</small></span>
+        </button>
         {source && <button type="button" aria-current={section === "security" ? "page" : undefined} onClick={() => setSection("security")}><span aria-hidden="true">🔒</span><span><strong>Security</strong><small>Password access</small></span></button>}
       </nav>
       <section className="operations-panel account-details">
         {section === "profile" ? <>
           <h2>👤 Profile</h2>
           <dl><div><dt>Username</dt><dd>{username || "Demo workspace"}</dd></div><div><dt>Role</dt><dd>{canEdit ? "Administrator" : "Team Member"}</dd></div></dl>
+        </> : section === "excel" ? <>
+          <h2>Excel Template</h2>
+          <p>Download the workbook with the columns used by Shipments → Import Excel.</p>
+          <button className="detail-button save-eta" type="button" onClick={() => {
+            setMessage("");
+            void onDownloadTemplate().catch(() => setMessage("Could not download the Excel template."));
+          }}>Download template</button>
+          {message && <p role="alert">{message}</p>}
         </> : <>
           <h2>🔒 Security</h2>
           <div className="account-password-card"><div><strong>Password</strong><p>Change after current password confirmation.</p></div>

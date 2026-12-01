@@ -1,26 +1,27 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Menu, Search, X } from "lucide-react";
+import { Bell, Menu, Search, X } from "lucide-react";
 import { ShipTrackBrand } from "./shiptrack-ui";
 
 const pages = [
   ["dashboard", "Dashboard", "🗃️"],
   ["shipments", "Shipments", "📦"],
-  ["inputs", "Manage Inputs", "📥"],
   ["tracking", "Tracking Portals", "🔎"],
   ["cheques", "Cheque Tracking", "💳"],
   ["analytics", "Analytics", "📊"],
 ] as const;
 export type WorkspacePage = typeof pages[number][0] | "account";
 
-export function ShipTrackShell({ page, onNavigate, stats, collapsed, onCollapse, demo, children }: {
+export function ShipTrackShell({ page, onNavigate, stats, collapsed, onCollapse, demo, notifications, onNotifications, children }: {
   page: WorkspacePage;
   onNavigate: (page: WorkspacePage) => void;
   stats: { label: string; value: number; color: string; onClick: () => void }[];
   collapsed: boolean;
   onCollapse: () => void;
   demo: boolean;
+  notifications: { documents: number; eta: number; port: number };
+  onNotifications: () => void;
   children: ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -49,6 +50,18 @@ export function ShipTrackShell({ page, onNavigate, stats, collapsed, onCollapse,
         <span className="sidebar-icon" aria-hidden="true">{icon}</span><span className="sidebar-label">{label}</span>
       </button>)}
     </nav>;
+  }
+
+  function notificationSummary() {
+    const total = notifications.documents + notifications.eta + notifications.port;
+    return <section className="sidebar-notifications" aria-label="Notifications">
+      <button type="button" aria-label={`Notifications: ${total}`} title="Open Needs Attention" onClick={() => {
+        setMobileOpen(false); onNotifications();
+      }}>
+        <span><Bell size={17} aria-hidden="true" /><strong className="sidebar-label">Notifications</strong><b>{total}</b></span>
+        <small className="sidebar-label">{notifications.documents} Docs · {notifications.eta} ETA · {notifications.port} Port</small>
+      </button>
+    </section>;
   }
 
   function quickStats() {
@@ -84,7 +97,7 @@ export function ShipTrackShell({ page, onNavigate, stats, collapsed, onCollapse,
         <button type="button" className="sidebar-toggle" aria-expanded={!collapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           onClick={onCollapse}>{collapsed ? "›" : "‹"}</button>
       </div>
-      {navigation()}{quickStats()}{account()}
+      {navigation()}{notificationSummary()}{quickStats()}{account()}
     </aside>
     <dialog className="workspace-sidebar shiptrack-mobile-drawer" aria-label="Workspace menu" ref={drawer}
       onClick={(event) => { if (event.target === event.currentTarget) setMobileOpen(false); }}
@@ -93,7 +106,7 @@ export function ShipTrackShell({ page, onNavigate, stats, collapsed, onCollapse,
         <button type="button" className="sidebar-brand-button" aria-label="Dashboard" onClick={() => navigate("dashboard")}><ShipTrackBrand /></button>
         <button type="button" className="icon-button" aria-label="Close menu" onClick={() => setMobileOpen(false)}><X size={21} aria-hidden="true" /></button>
       </div>
-      {navigation()}{quickStats()}{account()}
+      {navigation()}{notificationSummary()}{quickStats()}{account()}
     </dialog>
     <main className="workspace operations-main">{children}</main>
   </div>;

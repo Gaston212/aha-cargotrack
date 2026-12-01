@@ -30,7 +30,7 @@ export function operationsDashboardData(shipments: Shipment[], today: string) {
     return remaining >= 0 && remaining <= 3 ? [{ shipment, day, remaining }] : [];
   }).sort((a, b) => a.remaining - b.remaining);
   const upcoming = shipments.flatMap((shipment) => {
-    if (!dashboardGroups.transit.matches(shipment) || shipment.dischargedOn || shipment.arrivedOn) return [];
+    if (!dashboardGroups.transit.matches(shipment) || shipment.dischargedOn) return [];
     const remaining = calendarDaysUntil(today, shipment.eta);
     return remaining >= 0 && remaining <= 14 ? [{ shipment, remaining }] : [];
   }).sort((a, b) => a.remaining - b.remaining);
@@ -79,6 +79,7 @@ export function OperationsDashboard({ shipments, today, onView, onOpenRegister, 
         </button>;
       })}
     </div>
+    {children}
     <div className="operations-panels dashboard-panels">
       <DashboardPanel tone="urgent" icon="⚠" title="Free Days Expiring Soon" empty="No urgent free-day situations.">
         {urgent.map(({ shipment, day, remaining }) => <ShipmentRow key={shipment.reference} shipment={shipment}
@@ -97,6 +98,5 @@ export function OperationsDashboard({ shipments, today, onView, onOpenRegister, 
           detail={`Qatar ETA · ${formatShipmentDate(shipment.eta)}`} badge={daysLabel(remaining)} onView={onView} showBrand />)}
       </DashboardPanel>
     </div>
-    {children}
   </>;
 }

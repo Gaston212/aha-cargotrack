@@ -446,3 +446,62 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .document-options input[value="yes"]:checked + span { color: #fff; background: #15803d; }
 .document-options input[value="no"]:checked + span { color: #fff; background: #b91c1c; }
 .document-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.workspace-awaiting-session { min-height: 100dvh; }
+.operations-layout { background: radial-gradient(ellipse at 38% 38%, #1d4a62 0%, #122e47 33%, #081527 66%, #050c19 100%) fixed; }
+.shiptrack-login-card .workspace-logo { width: 58px; height: 58px; }
+.shiptrack-login-mode { margin-inline-start: 70px; margin-top: -22px; }
+.shiptrack-sidebar-header { min-height: 92px; padding-inline: 15px; }
+.sidebar-collapsed .shiptrack-desktop-sidebar .shiptrack-sidebar-header { padding-inline: 11px; }
+.shiptrack-shipment-card { min-height: 118px; padding: 13px 16px; gap: 13px; background: rgb(17 24 39 / 54%); border-color: rgb(55 65 81 / 58%); }
+[data-theme="light"] .shiptrack-shipment-card { background: var(--surface-soft); border-color: var(--line); }
+.shiptrack-shipment-card .shipment-brand-image { width: 46px; height: 46px; object-fit: contain; padding: 0; }
+.shiptrack-shipment-card .shiptrack-badges { margin-block-end: 5px; }
+.shiptrack-shipment-card h3 { font-size: 1rem; margin: 4px 0 3px; }
+.shipment-card-date { color: var(--ink); font-weight: 650; }
+.shipment-card-bill { font-size: .8125rem; }
+.shipment-card-route { color: var(--dim); font-size: .8125rem; }
+.shiptrack-shipment-actions .icon-button { width: 35px; min-width: 35px; min-height: 34px; background: #374151; color: #d1d5db; }
+.shiptrack-shipment-actions .icon-button:hover { background: var(--primary); color: white; }
+.shiptrack-shipment-actions .delete-shipment:hover { background: #9b2330; color: #fff; border-color: #f87171; }
+.shiptrack-shipment-card .status.port { background: #154757; color: #83e7fa; }
+.shiptrack-shipment-card .status.clearance-active { background: #1e3a78; color: #a2c9ff; }
+.status.warning-critical { background: #8a2430; color: #ffe3df; }
+.status.warning-warning { background: #69500e; color: #fff2b0; }
+.status.warning-normal { background: #263a58; color: #c5ddff; }
+.status.warning-pending { background: #164158; color: #afe8fc; }
+.docs-alert { animation: original-docs-pulse 1.75s ease-in-out infinite; }
+@keyframes original-docs-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; opacity: 1; }
+  50% { box-shadow: 0 0 0 3px color-mix(in srgb, currentColor, transparent 68%); opacity: .72; }
+}
+.sidebar-notifications { padding: 0 13px 12px; }
+.sidebar-notifications button { display: grid; width: 100%; gap: 4px; color: var(--ink); background: var(--surface-soft); border: 1px solid var(--line); border-radius: 11px; padding: 9px; text-align: start; }
+.sidebar-notifications button:hover { border-color: var(--accent); }
+.sidebar-notifications button > span { display: flex; align-items: center; gap: 5px; }
+.sidebar-notifications button strong { flex: 1; font-size: .8125rem; }
+.sidebar-notifications button b { min-width: 23px; text-align: center; padding: 3px; font-size: .75rem; border-radius: 7px; color: white; background: #8a2430; }
+.sidebar-notifications small { color: var(--muted); }
+.sidebar-collapsed .shiptrack-desktop-sidebar .sidebar-notifications { padding-inline: 6px; }
+.sidebar-collapsed .shiptrack-desktop-sidebar .sidebar-notifications button { padding-inline: 5px; }
+.sidebar-collapsed .shiptrack-desktop-sidebar .sidebar-notifications button > span { justify-content: center; }
+.eta-review { margin-block: 0 22px; }
+#eta-review-title { scroll-margin-top: 85px; }
+.attention-scroll { overflow-x: auto; margin-top: 12px; }
+.attention-table { width: 100%; border-collapse: collapse; min-width: 560px; text-align: left; font-size: .875rem; }
+.attention-table :is(th,td) { padding: 9px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.attention-table th { color: var(--muted); text-transform: uppercase; font-size: .75rem; }
+.attention-table td small { display: block; color: var(--muted); }
+.attention-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+.attention-actions .detail-button, .attention-table td > .detail-button { min-height: 34px; font-size: .8125rem; }
+.attention-empty { color: var(--muted); margin: 10px 0 0; }
+html:has(dialog.shiptrack-modal[open]) { overflow: hidden; }
+.shiptrack-modal { overscroll-behavior: contain; }
+.detail-admin-actions { flex: 0 1 auto !important; display: flex; gap: 6px; flex-wrap: wrap; }
+.shipment-audit { flex-basis: 100%; color: var(--muted); font-size: .8125rem; margin: 0; }
+.invoice-sum { margin: 10px 0 4px; color: var(--muted); font-size: .875rem; }
+.invoice-sum strong { color: var(--ink); font-weight: 800; }
+.delete-confirmation .detail-head { margin-bottom: 0; }
+.delete-confirmation .arrival-form > p { margin: 0; }
+@media (max-width: 42rem) { .shiptrack-shipment-card { min-height: 0; } }
+@media (prefers-reduced-motion: reduce) { .docs-alert { animation: none; outline: 1px solid currentColor; outline-offset: 1px; } }

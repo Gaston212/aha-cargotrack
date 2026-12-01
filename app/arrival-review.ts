@@ -18,7 +18,7 @@ export function etaReviewsDue(shipments: Shipment[], today: string) {
     const stops: ArrivalStop[] = ["destination", "intermediate"];
     return stops.flatMap((stop) => {
       const details = arrivalStopDetails(shipment, stop);
-      if (!details?.port || !details.eta || details.arrivedOn || details.eta > today) return [];
+      if (!details?.port || !details.eta || (stop === "intermediate" && details.arrivedOn) || details.eta > today) return [];
       const reminder = shipment.etaReminders?.[stop];
       if (reminder?.eta === details.eta && reminder.port === details.port && reminder.remindOn > today) return [];
 

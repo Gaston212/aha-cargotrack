@@ -3,8 +3,6 @@ import type { VehicleModel } from "./vehicle-models";
 
 export const shipmentStates = {
   transit: "In Transit",
-  arrived: "Arrived at Port",
-  berthed: "Berthed",
   port: "Discharged at Port",
   delivered: "Delivered",
   closed: "Closed",
@@ -31,7 +29,6 @@ export const shipmentModes = ["Container", "RORO", "LCL"] as const;
 
 export type Shipment = ArrivalPlan & {
   reference: string;
-  draftReference?: string;
   cargo: string;
   brand?: string;
   model?: string;
@@ -43,12 +40,15 @@ export type Shipment = ArrivalPlan & {
   vesselImo?: string;
   billOfLading?: string;
   bookingReference?: string;
-  entryStatus?: "draft" | "confirmed";
   landViaOman?: boolean;
   containerNumbers?: string[];
   vinNumbers?: string[];
   invoiceItems?: { number: string; amountUsd: number | null }[];
   notes?: string;
+  createdBy?: string;
+  createdAt?: string;
+  updatedBy?: string;
+  updatedAt?: string;
   destinationCountry: string;
   arrivedOn?: string;
   etaReminders?: Partial<Record<ArrivalStop, { eta: string; port: string; remindOn: string }>>;
@@ -69,9 +69,32 @@ export type Shipment = ArrivalPlan & {
 
 export type ShipmentSnapshot = Omit<Shipment, "reference">;
 
-export function shipmentIsDraft(shipment: Shipment) {
-  return shipment.entryStatus === "draft" || (!shipment.entryStatus && Boolean(shipment.draftReference));
+export function normalizeShipment(snapshot: ShipmentSnapshot, reference: string): Shipment {
+  const { draftReference: _oldReference, entryStatus: _oldEntry, ...record } = snapshot as ShipmentSnapshot & {
+    draftReference?: string; entryStatus?: string;
+  };
+  const state = Object.hasOwn(shipmentStates, record.state) ? record.state : record.dischargedOn ? "port" : "transit";
+  return { ...record, reference, state };
 }
+
+export function shipmentChoices(shipments: Shipment[]) {
+  function unique(values: (string | undefined)[]) {
+    const names = new Map<string, string>();
+    for (const value of values) {
+      const name = value?.trim();
+      if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+    }
+    return [...names.values()].sort((a, b) => a.localeCompare(b));
+  }
+  return {
+    brand: unique(shipments.map((shipment) => shipment.brand)),
+    model: unique(shipments.flatMap((shipment) => [shipment.model, ...((shipment.vehicleModels ?? []).map((entry) => entry.model))])),
+    carrier: unique(shipments.map((shipment) => shipment.carrier)),
+    shippingLine: unique(shipments.map((shipment) => shipment.shippingLine)),
+    invoiceNumber: unique(shipments.flatMap((shipment) => shipment.invoiceItems?.map((invoice) => invoice.number) ?? [])),
+  };
+}
+export type ShipmentChoices = ReturnType<typeof shipmentChoices>;
 
 export const demoShipments: Shipment[] = [
   { reference: "AHA-1042", cargo: "Vehicles", brand: "JAC", model: "T8", cargoQuantity: 12, freightUnits: 2, origin: "Shanghai", destination: "Hamad Port", destinationCountry: "QA", carrier: "COSCO", eta: "2026-12-08", state: "transit" },
@@ -88,10 +111,6 @@ export function shipmentContainerCount(shipment: Pick<Shipment, "freightUnits" |
 }
 
 export function shipmentTitle(shipment: Shipment) {
-  if (shipmentIsDraft(shipment) && !shipment.brand && !shipment.model && !shipment.cargoQuantity) {
-    const hint = shipment.billOfLading || shipment.bookingReference || shipment.draftReference || shipment.carrier;
-    if (hint) return hint;
-  }
   const brand = shipment.brand?.trim();
   const model = shipment.vehicleModels?.length
     ? shipment.vehicleModels.map((entry) => entry.model).join(" + ") : shipment.model?.trim();
@@ -128,6 +147,12 @@ export function formatShipmentDate(value: string) {
   if (!Number.isFinite(date.getTime())) return "—";
   const parts = Object.fromEntries(dateFormatter.formatToParts(date).map(({ type, value }) => [type, value]));
   return `${parts.weekday} -${parts.day}/${parts.month}/${parts.year}`;
+}
+
+export function formatShortShipmentDate(value: string) {
+  const day = value.slice(0, 10);
+  const date = new Date(day);
+  return Number.isFinite(date.getTime()) ? day.split("-").reverse().join("/") : "—";
 }
 
 export function isDelivered(state: Shipment["state"]) {
