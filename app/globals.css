@@ -91,9 +91,7 @@ small { font-size: .8125rem; }
 
 .operations-layout {
   min-height: 100dvh; padding-left: var(--nav-size);
-  background: radial-gradient(70% 55% at 50% 50%, #2a5d77 0%, #184058 18%, #0f2a43 34%, #0a1b30 50%, #071226 66%, #040d1c 80%, #020814 92%, #000309 100%) fixed;
 }
-[data-theme="light"] .operations-layout { background: radial-gradient(90% 75% at 52% 15%, #e6f4ff 5%, #f3f7fc 65%, #e7eff9 100%) fixed; }
 .operations-layout.sidebar-collapsed { --nav-size: 5rem; }
 .shiptrack-brand { display: inline-flex; gap: 12px; align-items: center; color: var(--ink); white-space: nowrap; }
 .shiptrack-wordmark { font-family: "Syne Variable", sans-serif; font-weight: 800; }
@@ -149,7 +147,7 @@ textarea { resize: vertical; }
 .search { display: flex; align-items: center; gap: 7px; color: var(--muted); min-width: 0; background: var(--input); border: 1px solid var(--line); border-radius: 12px; padding-inline: 10px; }
 .search input[type="search"], .search input:not([type]) { width: min(15rem, 100%); min-height: 42px; border: 0; background: none; color: var(--ink); padding-inline: 1px; }
 
-.summary, .operations-panels, .portal-grid, .manage-input-grid { display: grid; gap: 16px; }
+.summary, .operations-panels, .portal-grid { display: grid; gap: 16px; }
 .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block-end: 24px; }
 .summary-card {
   display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; min-width: 0;
@@ -280,21 +278,21 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .arrival-button svg { flex-shrink: 0; }
 .arrival-caption { color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
 .arrival-form, .intake-form { display: grid; gap: 16px; }
-.arrival-form label, .intake-import-controls label, .analytics-controls label, .register-filters label, .planner-inputs label, .planner-day-edit label {
+.arrival-form label, .intake-import-controls label, .register-filters label {
   display: grid; gap: 5px; min-width: 0; font-size: .8125rem; color: var(--muted);
   text-transform: uppercase; font-weight: 700; letter-spacing: .045em;
 }
-.arrival-form input:not([type="checkbox"]), .arrival-form select, .arrival-form textarea, .planner-inputs input:not([type="checkbox"]), .planner-day-edit input { width: 100%; }
+.arrival-form input:not([type="checkbox"]), .arrival-form select, .arrival-form textarea { width: 100%; }
 .shiptrack-login-fields label { text-transform: uppercase; font-size: .8125rem; font-weight: 700; color: #a0abbc; letter-spacing: .055em; }
 .arrival-error { margin: 8px 0; color: var(--danger); background: var(--danger-bg); padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
 .intake-form { gap: 18px; }
 .intake-section, .shipment-documents { display: grid; gap: 12px; min-inline-size: 0; padding: 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface-soft); }
 .intake-section legend, .shipment-documents legend, .shipment-detail-section h3 { color: var(--accent); text-transform: uppercase; font-size: .875rem; font-weight: 800; letter-spacing: .075em; }
 .intake-section legend, .shipment-documents legend { padding-inline: 5px; }
-.intake-grid, .planner-inputs, .planner-results, .planner-day-edit, .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.intake-grid, .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .intake-form .full-field, .details-wide { grid-column: 1 / -1; }
-.intake-invoice, .intake-import-controls, .analytics-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
-.intake-invoice label, .intake-import-controls label, .analytics-controls label { flex: 1 1 140px; }
+.intake-invoice, .intake-import-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.intake-invoice label, .intake-import-controls label { flex: 1 1 140px; }
 .intake-inline-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: fit-content; }
 .intake-import { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 13px; min-width: 0; }
 .intake-import summary { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 34px; color: var(--accent); font-weight: 750; }
@@ -312,14 +310,14 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .intake-footer { position: sticky; z-index: 3; bottom: calc(-1 * var(--modal-pad)); padding-block: 11px; border-top: 1px solid var(--line-soft); background: var(--modal); justify-content: flex-end; }
 .intake-managed, .intake-models { display: grid; gap: 6px; }
 .intake-managed button, .intake-models > button { justify-self: start; min-height: 35px; }
-.arrival-form .intake-check, .shipment-documents label, .planner-inputs .planner-checkbox { display: flex; align-items: center; gap: 7px; text-transform: none; }
+.arrival-form .intake-check, .shipment-documents label { display: flex; align-items: center; gap: 7px; text-transform: none; }
 .intake-originals { list-style: none; margin: 6px 0; padding: 0; }
-.intake-originals li, .manage-input-row { display: flex; gap: 6px; align-items: center; justify-content: space-between; flex-wrap: wrap; overflow-wrap: anywhere; }
+.intake-originals li { display: flex; gap: 6px; align-items: center; justify-content: space-between; flex-wrap: wrap; overflow-wrap: anywhere; }
 .intake-originals li { padding-block: 5px; }
 .shipment-file-list { margin-block-start: 16px; display: grid; gap: 8px; justify-items: start; padding-block: 11px; border-top: 1px solid var(--line); }
 .shipment-file-list h3, .shipment-file-list p, .shipment-documents p { margin: 0; }
 .shipment-file-list label { display: grid; gap: 5px; max-width: 100%; color: var(--muted); }
-.fund-summary, .shipment-detail-section, .shipment-detail-hero, .planner-day {
+.fund-summary, .shipment-detail-section, .shipment-detail-hero {
   background: var(--surface-soft); border: 1px solid var(--line); border-radius: 13px; padding: 13px;
 }
 .fund-summary { margin-block-start: 10px; }
@@ -332,29 +330,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .shipment-detail-hero > div { flex: 1; min-width: 0; }
 .shipment-detail-hero h3 { margin-block: 5px; font-size: 1.15rem; overflow-wrap: anywhere; }
 .shipment-detail-section h3 { margin-block-end: 6px; }
-.planner-intro, .planner-note, .planner-day-top span, .planner-day-bottom { color: var(--muted); font-size: .9rem; }
-.planner-intro { display: flex; align-items: center; gap: 7px; }
-.planner-results { margin-block: 14px 8px; }
-.planner-results > div { padding: 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-.planner-results span { display: block; color: var(--muted); font-size: .875rem; }
-.planner-days { display: grid; gap: 7px; margin: 10px 0 0; padding: 0; list-style: none; }
-.planner-day-top, .planner-day-bottom { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 7px; }
-.planner-day-top span { display: block; }
-.planner-day-edit { padding-top: 8px; margin-top: 8px; border-top: 1px solid var(--line); }
-.planner-buttons { display: flex; gap: 7px; grid-column: 1 / -1; justify-content: flex-end; }
-.planner-fee { color: var(--warning); }
 
 .portal-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .portal-card { display: grid; align-content: start; justify-items: start; gap: 8px; }
 .portal-card h2 { margin: 0; }
 .portal-card .detail-button { color: var(--accent); }
-.manage-input-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.manage-input-panel h2 { text-transform: uppercase; font-size: .9375rem; color: var(--accent); letter-spacing: .06em; }
-.manage-input-panel ul { display: grid; gap: 6px; max-height: 17rem; overflow: auto; }
-.manage-input-form { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }
-.manage-input-form input { flex: 1 1 92px; }
-.manage-input-row { padding: 7px; background: var(--surface-raised); border-radius: 8px; }
-.manage-input-row .icon-button { min-width: 33px; width: 33px; min-height: 32px; }
 .cheque-summary { margin-bottom: 15px; }
 .cheque-summary button strong { margin-left: 7px; font-variant-numeric: tabular-nums; }
 .cheque-results { display: grid; gap: 9px; }
@@ -372,14 +352,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .account-shell nav button[aria-current="page"] { border-color: var(--accent); }
 .account-details { align-self: start; }
 .account-password-card { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.analytics-controls p { flex-basis: 100%; margin: 0; }
-.analytics-stat strong { font-size: clamp(1.2rem, 3vw, 1.8rem); overflow-wrap: anywhere; }
-.analytics-bar { display: grid; grid-template-columns: 5.5rem 1fr 2rem; align-items: center; gap: 8px; }
-.analytics-bar meter { width: 100%; height: 20px; }
-.analytics-brand { padding: 7px 0; }
-.analytics-brand + .analytics-brand { border-top: 1px solid var(--line); }
-.analytics-brand ul { padding-left: 14px; }
-.input-categories { margin-block-start: 15px; }
 
 @media (max-width: 63.99rem) {
   .operations-layout, .operations-layout.sidebar-collapsed { padding: 68px 0 0; }
@@ -396,7 +368,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
   .workspace { padding: 19px 14px 34px; }
   .shiptrack-page-actions, .shiptrack-page-actions .search { width: 100%; justify-content: flex-start; }
   .shiptrack-page-actions .search input { flex: 1; }
-  .summary, .portal-grid, .manage-input-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .summary, .portal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .summary-card { padding: 12px; }
   .summary-card strong { font-size: 1.8rem; }
   .operations-panels, .dashboard-upcoming ul, .account-shell { grid-template-columns: minmax(0, 1fr); }
@@ -407,8 +379,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 31rem) {
   .shiptrack-login-card { padding: 22px; }
   .shiptrack-modal { --modal-pad: 13px; width: calc(100% - 14px); max-height: calc(100dvh - 14px); }
-  .intake-grid, .detail-grid, .planner-results, .planner-day-edit { grid-template-columns: minmax(0, 1fr); }
-  .manage-input-grid, .portal-grid { grid-template-columns: minmax(0, 1fr); }
+  .intake-grid, .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
   .shiptrack-modal[open] { animation: none; }
@@ -427,16 +398,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .tracking-grid .portal-card h2 { color: var(--muted); font-size: .875rem; text-transform: uppercase; letter-spacing: .07em; }
 .tracking-grid .detail-button { background: color-mix(in srgb, var(--accent), transparent 91%); }
 .shipment-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.analytics-chart { display: flex; gap: 10px; min-width: 0; overflow-x: auto; padding: 12px 5px 2px; }
-.analytics-column { flex: 1 0 54px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); }
-.analytics-column-track { display: flex; align-items: end; height: 138px; width: min(100%, 48px); border-bottom: 1px solid var(--line); }
-.analytics-column-track > span {
-  display: grid; place-items: start center; width: 100%; height: var(--chart-height); min-height: 20px;
-  background: linear-gradient(180deg, #3b82f6, #1e3a8a); color: white; border-radius: 6px 6px 0 0;
-  font-size: .8125rem; animation: column-rise .35s ease-out both; transform-origin: bottom;
-}
-@keyframes column-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-@media (prefers-reduced-motion: reduce) { .analytics-column-track > span { animation: none; } }
 @media (min-width: 77rem) { .tracking-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .shipment-documents .document-field-heading { margin-bottom: 5px; text-transform: uppercase; font-size: .8125rem; font-weight: 700; letter-spacing: .06em; }
 .document-options { display: inline-grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--input); }
@@ -448,7 +409,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .document-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .workspace-awaiting-session { min-height: 100dvh; }
-.operations-layout { background: radial-gradient(ellipse at 38% 38%, #1d4a62 0%, #122e47 33%, #081527 66%, #050c19 100%) fixed; }
 .shiptrack-login-card .workspace-logo { width: 58px; height: 58px; }
 .shiptrack-login-mode { margin-inline-start: 70px; margin-top: -22px; }
 .shiptrack-sidebar-header { min-height: 92px; padding-inline: 15px; }
@@ -516,34 +476,3 @@ html:has(dialog.shiptrack-modal[open]) { overflow: hidden; }
 .route-stop-fields { display: grid; gap: 8px; }
 .route-stop-fields > button { justify-self: start; }
 .shipment-scan-actions { margin-block: 8px; }
-
-/* Shared Aurora surfaces across the workspace. */
-:root { --workspace-glow: rgb(98 118 235 / 15%); --workspace-hairline: rgb(144 163 250 / 13%); }
-:root[data-theme="light"] { --workspace-glow: rgb(81 104 204 / 10%); --workspace-hairline: rgb(56 81 185 / 10%); }
-.operations-layout {
-  background: radial-gradient(ellipse at 30% 0%, rgb(92 80 189 / 27%), transparent 49%),
-    radial-gradient(ellipse at 85% 48%, rgb(32 119 151 / 18%), transparent 54%),
-    linear-gradient(142deg, #0b1527, #09101d 55%, #080f1f) fixed;
-}
-[data-theme="light"] .operations-layout {
-  background: radial-gradient(ellipse at 30% 0%, rgb(136 155 244 / 25%), transparent 53%),
-    radial-gradient(ellipse at 85% 48%, rgb(91 193 210 / 16%), transparent 54%), #f1f5fb fixed;
-}
-.shiptrack-login {
-  background: radial-gradient(ellipse at 35% 21%, rgb(77 54 167 / 30%), transparent 52%),
-    radial-gradient(ellipse at 74% 78%, rgb(24 104 145 / 25%), transparent 48%), #0a0f1f;
-}
-.shiptrack-login-card, .register-tools, .operations-panel, .account-shell, .shiptrack-shipment-card {
-  box-shadow: inset 0 1px 0 var(--workspace-hairline), 0 8px 21px color-mix(in srgb, var(--workspace-glow) 60%, transparent);
-}
-.shiptrack-page-heading h1 { text-wrap: balance; }
-.shiptrack-page-heading :is(h1, strong), .summary :is(strong, b), .fund-totals dd { font-variant-numeric: tabular-nums; }
-.shiptrack-shipment-card, .detail-button, .icon-button {
-  transition: background-color .17s ease, border-color .17s ease, box-shadow .17s ease, color .17s ease;
-}
-.shiptrack-shipment-card:hover { box-shadow: inset 0 1px var(--workspace-hairline), 0 4px 20px var(--workspace-glow); }
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-@media (prefers-reduced-motion: reduce) { .shiptrack-shipment-card, .detail-button, .icon-button { transition: none; } }
-.shiptrack-desktop-sidebar .shiptrack-brand { gap: 8px; }
-.shiptrack-desktop-sidebar .workspace-logo { width: 46px; height: 46px; }
-.shiptrack-desktop-sidebar .shiptrack-wordmark { font-size: .81rem; letter-spacing: -.025em; }

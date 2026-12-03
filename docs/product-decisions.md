@@ -48,19 +48,10 @@ The workspace uses Supabase for authenticated shipment records. When Supabase is
 
 ## Analytics
 
-- Provide calendar pickers for both report dates. A blank start resolves to 1 January of the current year in Qatar. A blank end resolves to the latest known Qatar ETA among saved In Transit shipments. Retain any date the user selects. Validate that the resolved end date is on or after the resolved start date and show both effective dates before export.
-- If there is no saved In Transit shipment with a Qatar ETA, suggest today's date in Qatar as the default end. Intermediate port dates remain part of the route details.
-- Group shipments in monthly reports by actual discharge date. A shipment appears in the month in which it was discharged. Shipments awaiting discharge are excluded from actual-discharge totals.
-
-- In vehicle analytics, group quantities by brand and show a breakdown by model within each brand. Sum the quantities recorded on vehicle model lines, including when a shipment carries multiple models. Report spare parts package counts separately from vehicle counts.
-
-- In the website, selecting a brand or model quantity opens the contributing shipments for the selected filters, with access to each shipment's details.
-- Provide a professionally typeset, print-ready PDF analytics report with the reporting period, key totals, readable brand and model tables, recurring table headers and page numbers. Detail navigation is available in the website. The PDF is a self-contained report.
-
-- The PDF includes an executive summary, key metrics and trends, charts, and an individual shipment appendix for the selected reporting period. Show discharged shipments by cargo type and reconcile vehicle, package and container totals to the detail tables.
-- Summarize recorded operational events such as arrival, clearance, delivery and closure by their actual dates within the selected period. The event view can include shipments discharged in a different period. Show pending follow-ups with a clear reference date.
-- Include an accounting section with recorded invoice totals by currency, QAR fund estimates and shipment closure or expense-sent status. Label all estimated values.
-- Present upcoming ETAs, potential delays and missing information in a Forecast section. State the forecast date range and generation date. Keep forecast figures distinct from actual discharge totals.
+- Use the VBA dashboard model on a cleaned analytics projection of shipment records. Detect date, measure and category roles, then generate KPI, trend, contribution, heat-map and ranking views.
+- Select year, quarter or month according to available date coverage. Compare matching intervals with records in both periods. Date and measure selectors can override detection without editing shipments.
+- Provide a unified executive summary and data-quality report with English and Arabic layouts, including filtered browser printing and PDF saving. Keep the shipment register in its own workspace page.
+- Provide chart replay, chronological period playback and a guided presentation. Apply the selected Aurora accent throughout the workspace.
 
 ## Access and interface
 

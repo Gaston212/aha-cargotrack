@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, Menu, Search, X } from "lucide-react";
+import { Bell, ChartNoAxesCombined, ChevronLeft, ChevronRight, Compass, CreditCard, LayoutDashboard, Menu, Package, Search, Settings2, X } from "lucide-react";
 import { ShipTrackBrand } from "./shiptrack-ui";
 
 const pages = [
-  ["dashboard", "Dashboard", "🗃️"],
-  ["shipments", "Shipments", "📦"],
-  ["tracking", "Tracking Portals", "🔎"],
-  ["cheques", "Cheque Tracking", "💳"],
-  ["analytics", "Analytics", "📊"],
+  ["dashboard", "Dashboard", LayoutDashboard],
+  ["shipments", "Shipments", Package],
+  ["tracking", "Tracking Portals", Compass],
+  ["cheques", "Cheque Tracking", CreditCard],
+  ["analytics", "Analytics", ChartNoAxesCombined],
 ] as const;
 export type WorkspacePage = typeof pages[number][0] | "account";
 
@@ -29,6 +29,13 @@ export function ShipTrackShell({ page, onNavigate, stats, collapsed, onCollapse,
   const drawer = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
+    try {
+      const accent = localStorage.getItem("cargotrack-analytics-accent");
+      if (accent && ["indigo", "emerald", "ocean", "rose", "amber"].includes(accent)) document.documentElement.dataset.palette = accent;
+    } catch { /* Default palette. */ }
+  }, []);
+
+  useEffect(() => {
     const element = drawer.current;
     if (mobileOpen && element && !element.open) element.showModal();
     if (!mobileOpen && element?.open) element.close();
@@ -45,9 +52,9 @@ export function ShipTrackShell({ page, onNavigate, stats, collapsed, onCollapse,
 
   function navigation() {
     return <nav className="operations-nav" aria-label="Workspace">
-      {pages.map(([key, label, icon]) => <button key={key} type="button" aria-label={label} title={label}
+      {pages.map(([key, label, Icon]) => <button key={key} type="button" aria-label={label} title={label}
         aria-current={page === key ? "page" : undefined} onClick={() => navigate(key)}>
-        <span className="sidebar-icon" aria-hidden="true">{icon}</span><span className="sidebar-label">{label}</span>
+        <span className="sidebar-icon"><Icon size={18} aria-hidden="true" /></span><span className="sidebar-label">{label}</span>
       </button>)}
     </nav>;
   }
@@ -79,7 +86,7 @@ export function ShipTrackShell({ page, onNavigate, stats, collapsed, onCollapse,
       {demo && <p className="sidebar-demo">Demo data</p>}
       <button className="sidebar-account" type="button" aria-label="Account & Profile" title="Account & Profile"
         aria-current={page === "account" ? "page" : undefined} onClick={() => navigate("account")}>
-        <span className="sidebar-icon" aria-hidden="true">⚙</span><span className="sidebar-label">Account &amp; Profile</span>
+        <span className="sidebar-icon"><Settings2 size={18} aria-hidden="true" /></span><span className="sidebar-label">Account &amp; Profile</span>
       </button>
     </div>;
   }
@@ -95,7 +102,7 @@ export function ShipTrackShell({ page, onNavigate, stats, collapsed, onCollapse,
       <div className="shiptrack-sidebar-header">
         <button type="button" className="sidebar-brand-button" aria-label="Dashboard" onClick={() => navigate("dashboard")}><ShipTrackBrand /></button>
         <button type="button" className="sidebar-toggle" aria-expanded={!collapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          onClick={onCollapse}>{collapsed ? "›" : "‹"}</button>
+          onClick={onCollapse}>{collapsed ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronLeft size={16} aria-hidden="true" />}</button>
       </div>
       {navigation()}{notificationSummary()}{quickStats()}{account()}
     </aside>
@@ -108,6 +115,6 @@ export function ShipTrackShell({ page, onNavigate, stats, collapsed, onCollapse,
       </div>
       {navigation()}{notificationSummary()}{quickStats()}{account()}
     </dialog>
-    <main className="workspace operations-main">{children}</main>
+    <main className="workspace operations-main" data-workspace-page={page}>{children}</main>
   </div>;
 }

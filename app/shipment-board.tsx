@@ -415,7 +415,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
           </section>
         </> : page === "tracking" ? <TrackingPortals />
             : page === "cheques" ? <ChequeTracking source={database} canEdit={canEdit} today={today} />
-              : page === "analytics" ? <ShipmentAnalytics shipments={shipments} today={today} onView={openShipment} />
+              : page === "analytics" ? <ShipmentAnalytics shipments={shipments} onView={openShipment} />
                 : <AccountProfile onDownloadTemplate={downloadShipmentTemplate} username={database?.username} canEdit={canEdit} source={database} onLogout={database?.signOut} theme={theme} onTheme={(next) => {
                   setTheme(next);
                   try { localStorage.setItem("aha-cargotrack-appearance", next); } catch { /* Session preference. */ }

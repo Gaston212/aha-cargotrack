@@ -1,0 +1,89 @@
+:root {
+  --body-font: "DM Sans Variable", sans-serif;
+  --display-font: "Syne Variable", "DM Sans Variable", sans-serif;
+  --aurora-main: #a6b9ff;
+  --aurora-hue: #6552e7;
+  --aurora-extra: #4f298c;
+  --aurora-second: #b984fa;
+  --glass-panel: rgb(19 27 51 / 76%);
+  --glass-shadow: rgb(4 7 22 / 31%);
+  --glass-track: rgb(155 175 234 / 13%);
+  --glass-edge: color-mix(in srgb, var(--aurora-main) 24%, transparent);
+  --glass-sheen: inset 0 1px color-mix(in srgb, var(--aurora-main) 20%, transparent);
+  --workspace-glow: color-mix(in srgb, var(--aurora-hue) 26%, transparent);
+  --workspace-accent: var(--aurora-main);
+  --nav-size: 16.5rem;
+}
+:root[data-palette="emerald"] { --aurora-main:#72e3cd; --aurora-hue:#187970; --aurora-extra:#174f86; --aurora-second:#71cfff; }
+:root[data-palette="ocean"] { --aurora-main:#85d2ff; --aurora-hue:#275bb3; --aurora-extra:#453793; --aurora-second:#9daadf; }
+:root[data-palette="rose"] { --aurora-main:#ffa4c7; --aurora-hue:#a13564; --aurora-extra:#864845; --aurora-second:#ffd195; }
+:root[data-palette="amber"] { --aurora-main:#fdd18b; --aurora-hue:#8d5019; --aurora-extra:#883c69; --aurora-second:#ffa0bd; }
+:root[data-theme="light"] {
+  --glass-panel: rgb(255 255 255 / 76%);
+  --glass-shadow: rgb(39 57 115 / 14%);
+  --glass-track: rgb(62 79 123 / 10%);
+  --glass-edge: color-mix(in srgb, var(--aurora-hue) 26%, transparent);
+  --workspace-accent: var(--aurora-hue);
+  --aurora-main: var(--aurora-hue);
+}
+.operations-layout, [data-theme="light"] .operations-layout {
+  background: radial-gradient(ellipse at 26% -8%, var(--workspace-glow), transparent 58%),
+    radial-gradient(ellipse at 93% 50%, color-mix(in srgb, var(--aurora-second) 13%, transparent), transparent 55%),
+    linear-gradient(144deg, color-mix(in srgb, var(--canvas) 91%, var(--aurora-hue)), var(--canvas) 67%);
+  background-attachment: fixed;
+}
+.operations-main { max-width: 94rem; }
+.operations-main[data-workspace-page="analytics"] { max-width: 104rem; }
+.shiptrack-page-heading h1 { font-size: clamp(1.65rem, 3.1vw, 2.48rem); text-wrap: balance; }
+.shiptrack-page-heading h1, .shipment-group h2 { text-shadow: 0 0 19px var(--workspace-glow); }
+:is(.manifest,.operations-panel,.register-tools,.account-shell,.summary-card,.shiptrack-shipment-card,.eta-review,.shiptrack-modal,.tracking-card,.account-shell nav button) {
+  background: var(--glass-panel);
+  border-color: var(--glass-edge);
+  box-shadow: var(--glass-sheen), 0 9px 22px var(--glass-shadow);
+}
+:is(.manifest,.operations-panel,.register-tools,.account-shell,.summary-card,.shiptrack-shipment-card,.tracking-card,.shiptrack-modal) { backdrop-filter: blur(17px) saturate(120%); }
+[data-theme="light"] .shiptrack-shipment-card { background: var(--glass-panel); border-color: var(--glass-edge); }
+:is(.summary-card,.shiptrack-shipment-card,.tracking-card,.detail-button,.icon-button,.operations-nav button,.sidebar-account) {
+  transition: background-color .19s ease, border-color .19s ease, box-shadow .22s ease, color .19s ease;
+}
+:is(.summary-card,.shiptrack-shipment-card,.tracking-card):hover { border-color: var(--workspace-accent); box-shadow: var(--glass-sheen), 0 6px 22px var(--workspace-glow); }
+.detail-button.save-eta, .shiptrack-login-submit, .shiptrack-login-switch button[aria-pressed="true"] {
+  color: #fff; background: linear-gradient(119deg,var(--aurora-hue),var(--aurora-extra)); box-shadow: 0 0 14px var(--workspace-glow);
+}
+.detail-button.save-eta:hover, .shiptrack-login-submit:hover { background: linear-gradient(119deg,var(--aurora-hue),var(--aurora-extra)); filter: brightness(1.12); }
+.shiptrack-login {
+  background: radial-gradient(ellipse at 38% 15%, var(--workspace-glow), transparent 52%),
+    radial-gradient(ellipse at 80% 77%, rgb(32 121 163 / 24%), transparent 45%), #0a0f1f;
+}
+.shiptrack-login-card { background: rgb(21 29 57 / 76%); backdrop-filter: blur(19px); border-color: var(--glass-edge); box-shadow: var(--glass-sheen),0 22px 48px rgb(1 6 18 / 49%); }
+.workspace-sidebar, .shiptrack-mobile-bar {
+  background: color-mix(in srgb,var(--glass-panel) 93%, var(--aurora-hue));
+  border-color: var(--glass-edge);
+  backdrop-filter: blur(22px) saturate(125%);
+  box-shadow: var(--glass-sheen), 8px 0 32px rgb(2 9 29 / 14%);
+}
+.shiptrack-sidebar-header { min-height: 81px; padding-inline: 15px; border-color: var(--glass-edge); }
+.shiptrack-desktop-sidebar .workspace-logo { width: 45px; height: 45px; }
+.shiptrack-desktop-sidebar .shiptrack-brand { gap: 8px; }
+.shiptrack-desktop-sidebar .shiptrack-wordmark { font-size: .85rem; letter-spacing: -.018em; }
+.sidebar-toggle { background: var(--glass-panel); border-color: var(--glass-edge); color: var(--ink); box-shadow: 0 0 14px var(--workspace-glow); }
+.sidebar-toggle:hover { background: var(--aurora-hue); color: white; }
+.operations-nav { padding: 13px; gap: 6px; }
+.operations-nav button, .sidebar-account { position: relative; }
+.operations-nav button[aria-current="page"], .sidebar-account[aria-current="page"] {
+  background: linear-gradient(115deg,var(--aurora-hue),var(--aurora-extra));
+  border-color: rgb(213 219 255 / 35%); box-shadow: var(--glass-sheen),0 6px 24px var(--workspace-glow);
+}
+.sidebar-icon { display: inline-grid; place-items: center; height: 28px; width: 28px; border-radius: 8px; color: var(--workspace-accent); background: var(--glass-track); }
+[aria-current="page"] > .sidebar-icon { color: white; background: rgb(255 255 255 / 19%); }
+.sidebar-notifications button { background: var(--glass-panel); box-shadow: var(--glass-sheen); border-color: var(--glass-edge); }
+.sidebar-notifications button svg { color: var(--workspace-accent); }
+.sidebar-stats { margin-inline: 13px; padding-inline: 9px; border-color: var(--glass-edge); }
+.sidebar-stat-blue { color: var(--workspace-accent); }
+.sidebar-footer { border-color: var(--glass-edge); }
+.summary-card strong, .fund-totals dd, .sidebar-stats strong { font-variant-numeric: tabular-nums; }
+.summary-card strong { text-shadow: 0 0 16px var(--workspace-glow); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.summary-card,.shiptrack-shipment-card,.tracking-card,.detail-button,.icon-button,.operations-nav button,.sidebar-account) { transition: none; }
+}
