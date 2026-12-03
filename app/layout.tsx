@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/syne";
 import "./globals.css";
+import "./analytics.css";
 
 export const metadata: Metadata = {
   title: "AHA CargoTrack | Shipment Dashboard",

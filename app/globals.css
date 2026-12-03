@@ -516,3 +516,34 @@ html:has(dialog.shiptrack-modal[open]) { overflow: hidden; }
 .route-stop-fields { display: grid; gap: 8px; }
 .route-stop-fields > button { justify-self: start; }
 .shipment-scan-actions { margin-block: 8px; }
+
+/* Shared Aurora surfaces across the workspace. */
+:root { --workspace-glow: rgb(98 118 235 / 15%); --workspace-hairline: rgb(144 163 250 / 13%); }
+:root[data-theme="light"] { --workspace-glow: rgb(81 104 204 / 10%); --workspace-hairline: rgb(56 81 185 / 10%); }
+.operations-layout {
+  background: radial-gradient(ellipse at 30% 0%, rgb(92 80 189 / 27%), transparent 49%),
+    radial-gradient(ellipse at 85% 48%, rgb(32 119 151 / 18%), transparent 54%),
+    linear-gradient(142deg, #0b1527, #09101d 55%, #080f1f) fixed;
+}
+[data-theme="light"] .operations-layout {
+  background: radial-gradient(ellipse at 30% 0%, rgb(136 155 244 / 25%), transparent 53%),
+    radial-gradient(ellipse at 85% 48%, rgb(91 193 210 / 16%), transparent 54%), #f1f5fb fixed;
+}
+.shiptrack-login {
+  background: radial-gradient(ellipse at 35% 21%, rgb(77 54 167 / 30%), transparent 52%),
+    radial-gradient(ellipse at 74% 78%, rgb(24 104 145 / 25%), transparent 48%), #0a0f1f;
+}
+.shiptrack-login-card, .register-tools, .operations-panel, .account-shell, .shiptrack-shipment-card {
+  box-shadow: inset 0 1px 0 var(--workspace-hairline), 0 8px 21px color-mix(in srgb, var(--workspace-glow) 60%, transparent);
+}
+.shiptrack-page-heading h1 { text-wrap: balance; }
+.shiptrack-page-heading :is(h1, strong), .summary :is(strong, b), .fund-totals dd { font-variant-numeric: tabular-nums; }
+.shiptrack-shipment-card, .detail-button, .icon-button {
+  transition: background-color .17s ease, border-color .17s ease, box-shadow .17s ease, color .17s ease;
+}
+.shiptrack-shipment-card:hover { box-shadow: inset 0 1px var(--workspace-hairline), 0 4px 20px var(--workspace-glow); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) { .shiptrack-shipment-card, .detail-button, .icon-button { transition: none; } }
+.shiptrack-desktop-sidebar .shiptrack-brand { gap: 8px; }
+.shiptrack-desktop-sidebar .workspace-logo { width: 46px; height: 46px; }
+.shiptrack-desktop-sidebar .shiptrack-wordmark { font-size: .81rem; letter-spacing: -.025em; }
