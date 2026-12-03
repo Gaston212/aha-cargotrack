@@ -6,7 +6,7 @@ import { clearanceStates, isDischarged, shipmentModes, shipmentStates, shipmentI
 const columns = [
   "Shipment Status", "Clearance", "Brand", "Model", "Product Type", "Quantity", "Shipment Mode", "Units Count",
   "BL Number", "Booking Ref", "Shipping Line", "Carrier", "IMO Number", "POL", "POD", "ETA (YYYY-MM-DD)",
-  "Discharge Date ATD (YYYY-MM-DD)", "Invoice No", "Foreign Amount USD", "Original Docs (Yes/No)", "CAN Received (Yes/No)", "Notes", "Invoices (Numbers)", "Invoices (USD Amounts)",
+  "Discharge Date ATD (YYYY-MM-DD)", "Invoice No", "Invoice Number", "Foreign Amount USD", "Original Docs (Yes/No)", "CAN Received (Yes/No)", "Notes", "Invoices (USD Amounts)",
   "Intermediate Ports", "Intermediate Port ETAs (YYYY-MM-DD)", "Container Size", "Container Numbers", "VINs",
 ];
 
@@ -15,6 +15,7 @@ const legacyHeaders: Record<string, string> = {
   "IMO Number": "IMO",
   "ETA (YYYY-MM-DD)": "ETA",
   "Discharge Date ATD (YYYY-MM-DD)": "ATD",
+  "Invoice Number": "Invoices (Numbers)",
   "Foreign Amount USD": "Foreign Amount (USD)",
   "Original Docs (Yes/No)": "Docs Received",
   "CAN Received (Yes/No)": "CAN Received",
@@ -28,10 +29,13 @@ export function prepareShipmentWorkbook(rows: WorkbookCell[][]) {
     const index = header.indexOf(column.toLowerCase());
     return index >= 0 ? index : header.indexOf(legacyHeaders[column]?.toLowerCase() ?? "");
   });
+  const primaryInvoiceIndex = header.indexOf("invoice no");
   const result = shipmentSpreadsheetRows(rows, []);
   return {
-    shipments: [columns, ...rows.slice(1).map((row) => positions.map((index) => {
-      const value = index < 0 ? null : row[index] ?? null;
+    shipments: [columns, ...rows.slice(1).map((row) => positions.map((index, column) => {
+      const sourceValue = index < 0 ? null : row[index] ?? null;
+      const value = columns[column] === "Invoice Number" && !sourceValue
+        ? row[primaryInvoiceIndex] ?? null : sourceValue;
       return value instanceof Date ? xlsxDate(value) : value;
     }))],
     checks: [...result.incomplete, ...result.rejected],
@@ -118,14 +122,15 @@ export function shipmentSpreadsheetRows(rows: unknown[][], existing: Shipment[],
     };
     const invoiceNumber = text("Invoice No");
     const legacyInvoiceAmount = parseInvoiceAmount(text("Foreign Amount USD", "Foreign Amount (USD)"));
-    const invoiceNumbers = String(read("Invoices (Numbers)") ?? "").split(/\r?\n/);
+    const invoiceNumbers = String(read("Invoice Number", "Invoices (Numbers)") ?? "").split(/\r?\n/);
     const invoiceAmounts = String(read("Invoices (USD Amounts)") ?? "").split(/\r?\n/);
     const invoiceItems = Array.from({ length: Math.max(invoiceNumbers.length, invoiceAmounts.length) }, (_, position) => ({
       number: invoiceNumbers[position]?.trim() ?? "", amountUsd: parseInvoiceAmount(invoiceAmounts[position] ?? ""),
     })).filter(({ number, amountUsd }) => number || amountUsd != null);
     if (!invoiceItems.length && invoiceNumber) invoiceItems.push({ number: invoiceNumber, amountUsd: legacyInvoiceAmount });
+    if (invoiceItems.length === 1 && invoiceItems[0].amountUsd == null) invoiceItems[0].amountUsd = legacyInvoiceAmount;
     const invoiceAmountUsd = invoiceItems.length
-      ? (Number(invoiceItems.reduce((sum, item) => sum + (item.amountUsd ?? 0), 0).toFixed(2)) || null)
+      ? (Number(invoiceItems.reduce((sum, item) => sum + (item.amountUsd ?? 0), 0).toFixed(2)) || legacyInvoiceAmount)
       : legacyInvoiceAmount;
     const units = Number(text("Units Count"));
     const pod = text("POD");
@@ -230,9 +235,9 @@ export function ShipmentSpreadsheet({ filtered, all, canEdit, onImport }: {
         shipmentStates[shipment.state], shipment.clearance ? clearanceStates[shipment.clearance] : "", shipment.brand ?? "", shipment.model ?? "",
         shipment.cargo, shipment.cargoQuantity ?? null, shipment.shipmentMode ?? "Container", shipment.freightUnits ?? null, shipment.billOfLading ?? "",
         shipment.bookingReference ?? "", shipment.shippingLine ?? "", shipment.carrier, shipment.vesselImo ?? "", shipment.origin, shipment.destination,
-        shipment.eta, shipment.dischargedOn ?? "", shipment.invoiceItems?.[0]?.number ?? "", shipment.invoiceAmountUsd ?? null,
+        shipment.eta, shipment.dischargedOn ?? "", shipment.invoiceItems?.[0]?.number ?? "",
+        shipment.invoiceItems?.map((item) => item.number).join("\n") ?? "", shipment.invoiceAmountUsd ?? null,
         shipment.originalDocumentsReceived ? "Yes" : "No", shipment.canReceived ? "Yes" : "No", shipment.notes ?? "",
-        shipment.invoiceItems?.map((item) => item.number).join("\n") ?? "",
         shipment.invoiceItems?.map((item) => item.amountUsd ?? "").join("\n") ?? "",
         shipmentIntermediatePorts(shipment).map(({ port }) => port).join("\n"),
         shipmentIntermediatePorts(shipment).map(({ eta }) => eta).join("\n"),
