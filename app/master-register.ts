@@ -4,7 +4,7 @@ import { shipmentModes, shipmentStates, type Shipment, type ShipmentSnapshot } f
 
 export const masterColumns = [
   "Shipment ID", "Brand / Supplier", "Product Type", "Model", "Model Quantity", "QTY", "Shipment Mode", "CNTRS", "Container Size",
-  "BL Number", "Shipping Line", "Freight Forwarder", "POL", "POD", "ETA", "ATA", "Shipment Status", "No. of Invoices",
+  "BL Number", "Shipping Line", "Freight Forwarder", "POL", "POD", "IMO", "ETA", "ATA", "Shipment Status", "No. of Invoices",
   "Invoice 1 No.", "Invoice 2 No.", "Incoterm", "Invoice 1 Amount", "Invoice 2 Amount", "Currency", "Total Invoice Amount",
   "Exchange Rate", "Total Invoice Amount (QAR)", "Freight Amount", "Foreign CIF Amount", "Total CIF (QAR)", "Customs Duty (5%)",
   "COO Legalization", "Invoice 1 Legalization", "Invoice 2 Legalization", "Bayan Fee", "Additional Container Fee", "Traffic Certificates",
@@ -61,6 +61,7 @@ export function readMasterRegister(rows: unknown[][], extra: unknown[][], previo
     const models = cargo === "Vehicles" && hasModelQuantities && modelNames.length === modelQuantities.length
       && modelNames.every(Boolean) && modelQuantities.every((value) => value != null && Number.isSafeInteger(value) && value > 0)
       ? modelNames.map((name, position) => ({ model: name, quantity: modelQuantities[position]! })) : undefined;
+    const vesselImo = text("imo") || text("imonumber") || text("vesselimo");
     const eta = excelDate(read("eta"));
     const ata = excelDate(read("ata"));
     const size = text("containersize").toUpperCase();
@@ -73,6 +74,7 @@ export function readMasterRegister(rows: unknown[][], extra: unknown[][], previo
       Boolean(masterId && seen.has(normalizedId)) && "Shipment ID already exists",
       (Boolean(text("qty")) && (qty == null || !Number.isSafeInteger(qty) || qty <= 0)) && "invalid QTY",
       (cargo === "Vehicles" && (!qty || !model || ((hasModelQuantities || modelNames.length > 1) && (!models || models.reduce((sum, item) => sum + item.quantity, 0) !== qty)))) && "model quantities must match QTY",
+      Boolean(vesselImo && !/^\d{7}$/.test(vesselImo)) && "IMO must contain seven digits",
       Boolean(text("eta") && !eta) && "invalid ETA", Boolean(text("ata") && !ata) && "invalid ATA",
       Boolean(size && !["20 FT", "40 FT"].includes(size)) && "invalid Container Size",
       Boolean(text("cntrs") && (cntrs == null || !Number.isSafeInteger(cntrs) || cntrs < 1)) && "invalid CNTRS",
@@ -93,7 +95,7 @@ export function readMasterRegister(rows: unknown[][], extra: unknown[][], previo
     shipments.push({
       masterId: masterId || undefined, brand, cargo, model, vehicleModels: models, cargoQuantity: qty, shipmentMode,
       freightUnits, containerCounts: freightUnits != null && size ? { twenty: size === "20 FT" ? freightUnits : 0, forty: size === "40 FT" ? freightUnits : 0 } : null,
-      billOfLading: text("blnumber"), shippingLine: text("shippingline"), carrier: text("freightforwarder"),
+      billOfLading: text("blnumber"), vesselImo, shippingLine: text("shippingline"), carrier: text("freightforwarder"),
       origin: text("pol"), destination: shipmentMode === "Air" || shipmentMode === "Land" ? "Qatar" : "Hamad Port", destinationCountry: "QA",
       eta, arrivedOn: ata, dischargedOn: ata, state, notes: text("notes"),
       finance: {
@@ -123,7 +125,7 @@ export function masterWorkbook(shipments: Shipment[]) {
       shipment.cargoQuantity ?? null, shipment.shipmentMode ?? "Container",
       shipment.shipmentMode === "Container" ? shipment.freightUnits ?? (counts ? counts.twenty + counts.forty : null) : null,
       shipment.shipmentMode === "Container" && counts ? counts.twenty ? "20 FT" : counts.forty ? "40 FT" : "" : "",
-      shipment.billOfLading ?? "", shipment.shippingLine ?? "", shipment.carrier, shipment.origin, "QATAR",
+      shipment.billOfLading ?? "", shipment.shippingLine ?? "", shipment.carrier, shipment.origin, "QATAR", shipment.vesselImo ?? "",
       shipment.eta, shipment.arrivedOn || shipment.dischargedOn || "", shipmentStates[shipment.state], totals.invoiceCount,
       f.invoices[0]?.number ?? "", f.invoices[1]?.number ?? "", f.incoterm, f.invoices[0]?.amount ?? null, f.invoices[1]?.amount ?? null,
       f.currency, totals.invoiceTotal, f.exchangeRate, totals.invoiceQar, f.freight, totals.foreignCif, totals.cif, totals.duty,
