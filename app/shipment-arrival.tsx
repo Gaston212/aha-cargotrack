@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { qatarCalendarDay } from "./arrival-review";
+import { calendarDaysUntil } from "./inspection-plan";
 import { CalendarDays } from "lucide-react";
-import { formatShipmentDate, shipmentIntermediatePorts, shipmentTitle, type ArrivalPlan, type ArrivalStop, type Shipment } from "./shipments";
+import { isDischarged, formatShipmentDate, shipmentIntermediatePorts, shipmentTitle, type ArrivalPlan, type ArrivalStop, type Shipment } from "./shipments";
 import { IntermediatePortsFields, readIntermediatePorts } from "./intermediate-ports";
 
 export function readArrivalPlan(form: FormData, shipment: Shipment): ArrivalPlan | null {
@@ -12,19 +14,25 @@ export function readArrivalPlan(form: FormData, shipment: Shipment): ArrivalPlan
     const port = String(value).trim();
     return { port, eta: String(dates[index] ?? ""), arrivedOn: oldPorts.find((entry) => entry.port === port)?.arrivedOn };
   }));
-  return ports && { eta: String(form.get("eta") ?? ""), intermediatePorts: ports, connection: null };
+  return ports && { eta: String(form.get("eta") ?? ""), intermediatePorts: isDischarged(shipment.state) || shipment.arrivedOn ? oldPorts : ports, connection: null };
 }
 
 export function ShipmentArrivalFields({ shipment, focusStop = "destination" }: { shipment: Shipment; focusStop?: ArrivalStop }) {
   return <>
     <label>Qatar ETA<input type="date" name="eta" defaultValue={shipment.eta} autoFocus={focusStop === "destination"} /></label>
-    <IntermediatePortsFields initial={shipmentIntermediatePorts(shipment)} focus={focusStop === "intermediate"} />
+    {!isDischarged(shipment.state) && !shipment.arrivedOn && <IntermediatePortsFields initial={shipmentIntermediatePorts(shipment)} focus={focusStop === "intermediate"} />}
   </>;
 }
 
 export function ShipmentArrival({ shipment, onEdit }: { shipment: Shipment; onEdit?: () => void }) {
   const label = "Qatar ETA";
-  const arrival = shipment.eta ? formatShipmentDate(shipment.eta) : `${label} pending`;
+  const today = qatarCalendarDay();
+  const countdown = (date: string, port: string) => {
+    const days = calendarDaysUntil(today, date);
+    return days < 0 ? `ETA passed for ${port} · ${formatShipmentDate(date)}`
+      : `${days} ${days === 1 ? "day" : "days"} to ${port} · ${formatShipmentDate(date)}`;
+  };
+  const arrival = shipment.eta ? countdown(shipment.eta, shipment.destination || "Qatar") : `${label} pending`;
 
   return (
     <div className="arrival">
@@ -36,6 +44,8 @@ export function ShipmentArrival({ shipment, onEdit }: { shipment: Shipment; onEd
         </button>
       ) : <strong>{arrival}</strong>}
       {shipment.eta && <span className="arrival-caption">{label}</span>}
+      {!isDischarged(shipment.state) && !shipment.arrivedOn && shipmentIntermediatePorts(shipment).map((port, index) =>
+        port.eta && <span key={`${port.port}-${index}`} className="arrival-caption">{countdown(port.eta, port.port)}</span>)}
 
     </div>
   );

@@ -17,10 +17,10 @@ export function readVehicleModels(primary: ModelInput, extra: ModelInput[]) {
   return [...grouped.values()];
 }
 
-export function AdditionalVehicleModels({ entries, onChange }: { entries: ModelInput[]; onChange: (entries: ModelInput[]) => void }) {
+export function AdditionalVehicleModels({ entries, onChange, list }: { entries: ModelInput[]; onChange: (entries: ModelInput[]) => void; list?: string }) {
   return <div className="intake-models">
     {entries.map((entry, index) => <div className="intake-invoice" key={index}>
-      <label>Additional model<input value={entry.model} onChange={(event) => {
+      <label>Additional model<input list={list} value={entry.model} onChange={(event) => {
         onChange(entries.map((item, position) => position === index ? { ...item, model: event.target.value } : item));
       }} /></label>
       <label>Vehicle quantity<input type="number" min="1" value={entry.quantity} onChange={(event) => {

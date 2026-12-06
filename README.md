@@ -19,17 +19,17 @@ Without Supabase configuration, the dashboard runs in demo mode with sample reco
 2. Configure invite codes and email settings as described below. Create the first Admin account through **Create account** with the Admin invite code.
 3. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in Vercel and create a new deployment. For local development, copy `.env.example` to `.env.local` and set both values there.
 
-With both variables configured, the dashboard requires an approved account. Admins can create shipment drafts and edit saved shipments. Demo records stay in the demo workspace.
+With both variables configured, the dashboard requires an approved account. Admins can create and edit shipments and maintain guarantee cheques. Demo records stay in the demo workspace.
 
-The `workspace_settings_and_cheques` migration adds shared Manage Inputs and Cheque Tracking data and creates a private bucket for shipment originals. Apply it to an existing CargoTrack project before attaching originals or editing shared lists and cheques.
+The `workspace_settings_and_cheques` migration adds shared Manage Inputs and Cheque Tracking data and creates a private bucket for shipment originals. Apply it to an existing CargoTrack project before editing shared lists and cheques.
 
 ## Create a shipment
 
-Open **Shipments → New Shipment**. Enter cargo and arrival data, or upload the bill of lading, invoice or VIN list. Review the extracted fields before applying them. PDF and OCR files are processed on the device. Once the shipment is saved, Supabase stores the originals privately. The browser keeps the unfinished form and queued originals for the signed-in account on that device.
+Open **Shipments → New Shipment**. Enter shipment details or upload a B/L, invoice or VIN list and apply the fields you approve. The source files are used for reading in the browser. Save Shipment writes the selected fields and searchable VINs and container numbers to Supabase.
 
-**Save Draft** saves a shipment with the details entered so far. **Save Shipment** requires the cargo type, brand and quantity, plus the model for a vehicle shipment. Continue a saved draft from its details and select **Confirm Shipment** when it is ready. ETA alerts apply to both.
+Shipment Excel exports contain values for the entire register, with extra invoice lines in **Additional Invoices**. The master template has an optional Notes column. VINs, container numbers and intermediate stops are operational fields for the website. Apply the search-identifiers migration before replacing a register by deleting and re-importing it. Keep the original Shipment IDs in the workbook so the database can restore VINs and container numbers.
 
-`GET /api/health/supabase` checks whether the configured Supabase Auth API responds. It returns only a connection status.
+**Received Vehicles** groups actual received vehicles by brand and model from the shipments register. **Cheque Tracking** stores cheque records and replacement history in Supabase. Admins can scan, edit, replace, delete or preview an Excel import. The export includes replacement history on a second sheet.
 
 ### Manage invite codes
 

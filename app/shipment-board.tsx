@@ -7,6 +7,8 @@ import { nextCalendarDay } from "./inspection-plan";
 import { arrivalStopDetails, qatarCalendarDay } from "./arrival-review";
 import { NeedsAttention } from "./needs-attention";
 import { NewShipment } from "./new-shipment";
+import { calculateRegisterFinance, shipmentFinance } from "./shipment-finance";
+import { ReceivedVehicles } from "./received-vehicles";
 import { ShipmentAnalytics } from "./shipment-analytics";
 import { trackingPortal, TrackingPortals } from "./tracking-portals";
 import { AccountProfile, ChequeTracking, type Theme } from "./workspace-sections";
@@ -26,7 +28,6 @@ const shipmentStorageKey = "aha-cargotrack-demo-arrivals";
 const dialogTitles = { details: "", create: "New Shipment", eta: "Edit ETA", edit: "Edit Shipment", documents: "Edit Documents" };
 const demoDeletedKey = "aha-cargotrack-demo-deleted";
 const demoCreatedKey = "aha-cargotrack-demo-shipments";
-const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const shipmentFilters = [
   { key: "brand", label: "Brand", value: (s: Shipment) => s.brand },
   { key: "cargo", label: "Cargo type", value: (s: Shipment) => s.cargo },
@@ -145,10 +146,10 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
   const visibleShipments = shipments.filter((shipment) => {
     const matchesState = selectedState === "all" || shipment.state === selectedState;
     const searchableValues = [
-      shipment.reference, shipmentTitle(shipment), shipment.cargo, shipment.brand, shipment.model,
+      shipment.masterId, shipment.reference, shipmentTitle(shipment), shipment.cargo, shipment.brand, shipment.model,
       shipment.origin, shipment.destination, shipment.carrier, ...shipmentIntermediatePorts(shipment).map(({ port }) => port), shipment.shipmentMode,
       shipment.billOfLading, shipment.bookingReference, shipment.notes, shipment.shippingLine, shipment.vesselImo, ...(shipment.containerNumbers ?? []),
-      ...(shipment.vinNumbers ?? []), ...(shipment.invoiceItems ?? []).map((invoice) => invoice.number),
+      ...(shipment.vinNumbers ?? []), ...shipmentFinance(shipment).invoices.map((invoice) => invoice.number),
     ].filter(Boolean).join(" ").toLowerCase();
     return matchesState && dashboardGroups[dashboardGroup].matches(shipment)
       && shipmentFilters.every(({ key, value }) => !registerFilters[key] || registerFilters[key] === value(shipment))
@@ -336,7 +337,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
               <input value={query} onChange={(event) => setQuery(event.target.value)} type="search"
                 aria-label="Search shipments" placeholder="Search BL, Brand, Carrier, Vessel…" />
             </label>
-            <ShipmentSpreadsheet filtered={visibleShipments} all={shipments} canEdit={canEdit} onImport={importShipments} />
+            <ShipmentSpreadsheet all={shipments} canEdit={canEdit} onImport={importShipments} />
             {canEdit && <button className="detail-button save-eta intake-inline-button" type="button" onClick={() => {
               setSelectedShipment(null); setWriteError(""); setDialogPage("create");
             }}><Plus size={17} aria-hidden="true" /> New Shipment</button>}
@@ -387,7 +388,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                     <div className="shiptrack-shipment-main">
                       <div className="shiptrack-badges">
                         <span className={`status ${state}`}>{shipmentStates[state]}</span>
-                        {isDischarged(state) && !shipment.dischargedOn && <span className="status warning-warning">ATD missing</span>}
+                        {isDischarged(state) && !shipment.dischargedOn && <span className="status warning-warning">ATA missing</span>}
                         {clearance && <span className={`status clearance-${clearance}`}>{clearanceStates[clearance]}</span>}
                         {freeDays && <span className={`status warning-${freeDays.tone}`}>
                           {freeDays.days < 0 ? "Port: free days expired" : freeDays.days === 0 ? "Port: last free day today"
@@ -395,7 +396,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                         </span>}
                       </div>
                       <h3><button type="button" className="shipment-title-button shipment-card-link" onClick={() => openShipment(shipment)}>{shipmentTitle(shipment)}</button></h3>
-                      {shipment.dischargedOn ? <p className="shipment-card-date">ATD: {formatShortShipmentDate(shipment.dischargedOn)}</p>
+                      {shipment.dischargedOn ? <p className="shipment-card-date">ATA: {formatShortShipmentDate(shipment.dischargedOn)}</p>
                         : <ShipmentArrival shipment={shipment} onEdit={canEdit ? () => openShipment(shipment, "eta") : undefined} />}
                       {shipment.billOfLading && <p className="shipment-card-bill">BL No. {shipment.billOfLading}</p>}
                       <p className="shipment-card-route">{[shipment.carrier, shipment.shipmentMode ?? "Container", shipmentRoute(shipment)].filter(Boolean).join(" · ")}</p>
@@ -413,7 +414,8 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
             })}
             {!visibleShipments.length && <div className="shiptrack-empty"><Search size={32} aria-hidden="true" /><p>No shipments match your search.</p></div>}
           </section>
-        </> : page === "tracking" ? <TrackingPortals />
+        </> : page === "vehicles" ? <ReceivedVehicles shipments={shipments} onView={openShipment} />
+          : page === "tracking" ? <TrackingPortals />
             : page === "cheques" ? <ChequeTracking source={database} canEdit={canEdit} today={today} />
               : page === "analytics" ? <ShipmentAnalytics shipments={shipments} onView={openShipment} />
                 : <AccountProfile onDownloadTemplate={downloadShipmentTemplate} username={database?.username} canEdit={canEdit} source={database} onLogout={database?.signOut} theme={theme} onTheme={(next) => {
@@ -522,10 +524,10 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                   <h3>Vessel &amp; Logistics</h3>
                   <dl>
                 <div><dt>Route</dt><dd>{shipmentRoute(selectedShipment)}</dd></div>
-                {shipmentIntermediatePorts(selectedShipment).map(({ port, eta }, index) => <div key={index}>
+                {!isDischarged(selectedShipment.state) && !selectedShipment.arrivedOn && shipmentIntermediatePorts(selectedShipment).map(({ port, eta }, index) => <div key={index}>
                   <dt>{port}</dt><dd>{eta ? formatShipmentDate(eta) : "Port ETA pending"}</dd>
                 </div>)}
-                <div><dt>Carrier</dt><dd><bdi>{selectedShipment.carrier}</bdi></dd></div>
+                <div><dt>Freight Forwarder</dt><dd><bdi>{selectedShipment.carrier}</bdi></dd></div>
                 {selectedShipment.shippingLine && <div><dt>Shipping line</dt><dd>{selectedShipment.shippingLine}</dd></div>}
                 {selectedShipment.vesselImo && <div><dt>Vessel IMO</dt><dd>{selectedShipment.vesselImo}</dd></div>}
                 {selectedShipment.billOfLading && <div><dt>Bill of lading</dt><dd><bdi>{selectedShipment.billOfLading}</bdi></dd></div>}
@@ -545,14 +547,15 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                 <section className="shipment-detail-section">
                   <h3>Financial Documentation</h3>
                   <dl>
-                {selectedShipment.invoiceItems?.map((invoice, index) => <div key={index}>
-                  <dt>{invoice.number || `Invoice ${index + 1}`}</dt><dd>{invoice.amountUsd == null ? "—" : usd.format(invoice.amountUsd)}</dd>
+                {shipmentFinance(selectedShipment).invoices.map((invoice, index) => <div key={index}>
+                  <dt>{invoice.number || `Invoice ${index + 1}`}</dt><dd>{invoice.amount == null ? "—" : `${invoice.amount.toLocaleString("en-QA")} ${shipmentFinance(selectedShipment).currency}`}</dd>
                 </div>)}
                 <div><dt>Original Documents</dt><dd>{selectedShipment.originalDocumentsReceived ? "Received" : "Not received"}</dd></div>
                 <div><dt>CAN</dt><dd>{shipmentCanReceived(selectedShipment) ? "Received" : "Not received"}</dd></div>
-                {selectedShipment.invoiceAmountUsd != null && (
-                  <div><dt>Invoice total</dt><dd>{usd.format(selectedShipment.invoiceAmountUsd)}</dd></div>
+                {calculateRegisterFinance(selectedShipment).invoiceTotal != null && (
+                  <div><dt>Invoice total</dt><dd>{calculateRegisterFinance(selectedShipment).invoiceTotal?.toLocaleString("en-QA")} {shipmentFinance(selectedShipment).currency}</dd></div>
                 )}
+                {selectedShipment.finance?.actualExpenses != null && <div><dt>Actual Local Expenses</dt><dd>{selectedShipment.finance.actualExpenses.toLocaleString("en-QA")} QAR</dd></div>}
                   </dl>
                 </section>
                 {selectedShipment.notes && <section className="shipment-detail-section details-wide">

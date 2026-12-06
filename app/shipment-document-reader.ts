@@ -20,6 +20,10 @@ export type DocumentFields = {
   forty?: string;
   invoiceNumber?: string;
   invoiceTotal?: string;
+  invoiceCurrency?: string;
+  invoiceIncoterm?: string;
+  modelRows?: string;
+  detectedType?: ShipmentDocumentType;
   vinNumbers?: string;
   chequeNumber?: string;
   chequeDate?: string;
@@ -70,25 +74,40 @@ function isoDate(value?: string) {
 }
 
 function invoiceTotal(text: string) {
-  const declared = text.match(/\bcurrency\s*[:= -]?\s*([A-Z]{3})\b/i)?.[1]?.toUpperCase();
-  const amounts = /(?:^|\s)((?:\d{1,3}(?:[ ,'’]\d{3})+|\d+)(?:[.,]\d+)*)/g;
+  const currencyPattern = /\b(?:USD|EUR|QAR|AED|GBP|CNY)\b/gi;
+  const declared = text.match(/\bcurrency\s*[:= -]?\s*(USD|EUR|QAR|AED|GBP|CNY)\b/i)?.[1]?.toUpperCase();
+  const unique = [...new Set(text.toUpperCase().match(currencyPattern) ?? [])];
+  let currency = declared ?? (unique.length === 1 ? unique[0] : undefined);
   for (const label of [
     "grand[ -]+total|invoice[ -]+total|total\\s+(?:invoice\\s+)?(?:amount|value|payable)|amount\\s+(?:due|payable)|balance\\s+due",
-    "total\\s*(?:\\(\\s*USD\\s*\\)|USD)\\b|total(?!\\s*(?:quantity|qty|units|packages|tax|weight))",
+    "total(?!\\s*(?:quantity|qty|units|packages|tax|weight))",
   ]) {
     const value = labelledValue(text, label);
     if (!value || /%\s*$/.test(value)) continue;
-    const codes: readonly string[] = value.toUpperCase().match(/\b(?:USD|EUR|QAR|SAR|AED|GBP|JPY|CNY|INR|AUD|CAD|OMR|BHD|KWD|CHF|HKD)\b/g) ?? [];
-    if (codes.some((code) => code !== "USD")) continue;
-    const usd = codes.includes("USD") || /US\$|US DOLLARS/i.test(value) || declared === "USD" ||
-      (!declared && /\bUSD\b|US\$/i.test(text) && !/\b(?:EUR|QAR|GBP|AED|SAR|CNY|JPY|INR|AUD|CAD)\b/i.test(text));
-    if (!usd) continue;
-    const token = [...value.replace(/^.*?(?:USD|US\$)[ :]*\s*(?=\d)/i, "").replace(/^\$\s*/, "").matchAll(amounts)].at(-1)?.[1];
-    if (token) {
-      const result = parseAmount(token.replace(/['’]/g, ""));
-      if (result) return result;
-    }
+    const onLine = value.match(currencyPattern)?.[0]?.toUpperCase();
+    if (onLine) currency = onLine;
+    const token = value.match(/\d(?:[\d.,'’ ]*\d)?/)?.[0];
+    const amount = token && parseAmount(token.replace(/['’]/g, ""));
+    if (amount) return { invoiceTotal: amount, invoiceCurrency: currency };
   }
+  return { invoiceCurrency: currency };
+}
+
+function invoiceModelRows(source: string) {
+  const rows = source.split("\n").map((line) => line.trim().split(/\t+| {3,}|\s+\|\s+/).map((cell) => cell.trim()));
+  const header = rows.findIndex((row) => row.some((cell) => /^(?:vehicle )?model(?: name| no\.?)?$/i.test(cell))
+    && row.some((cell) => /^(?:qty\.?|quantity|units)$/i.test(cell)));
+  if (header < 0) return;
+  const model = rows[header].findIndex((cell) => /^(?:vehicle )?model(?: name| no\.?)?$/i.test(cell));
+  const quantity = rows[header].findIndex((cell) => /^(?:qty\.?|quantity|units)$/i.test(cell));
+  const result: string[] = [];
+  for (const row of rows.slice(header + 1)) {
+    if (/^(?:grand\s+)?total\b/i.test(row[0])) break;
+    const name = row[model];
+    const qty = positiveInteger(row[quantity]);
+    if (name && /[a-z]/i.test(name) && qty) result.push(`${name}\t${qty}`);
+  }
+  return result.length ? result.join("\n") : undefined;
 }
 
 function identifier(value?: string) {
@@ -128,10 +147,17 @@ function parseAmount(value: string) {
   return Number.isFinite(amount) && amount > 0 ? amount.toFixed(2) : undefined;
 }
 
-type DocumentType = ShipmentDocumentType | "cheque";
+type DocumentType = ShipmentDocumentType | "cheque" | "auto";
 
 export function extractShipmentDocumentFields(text: string, type: DocumentType): DocumentFields {
   const source = text.normalize("NFKC").replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ");
+  if (type === "auto") {
+    const detectedType: ShipmentDocumentType | undefined =
+      /\b(?:commercial invoice|invoice\s*(?:no\.?|number|#))\b/i.test(source) ? "invoice"
+      : /\b(?:bill of lading|sea waybill|b\/l\s*(?:no\.?|number|#))\b/i.test(source) ? "billOfLading"
+      : /\b[A-HJ-NPR-Z0-9]{17}\b/.test(source.toUpperCase()) ? "vinList" : undefined;
+    return detectedType ? { ...extractShipmentDocumentFields(source, detectedType), detectedType } : {};
+  }
   if (type === "cheque") {
     const date = labelledValue(source, "(?:cheque\\s+)?date")?.match(/^(\d{4}-\d{2}-\d{2})\b|^(\d{2})[/. -](\d{2})[/. -](\d{4})\b/);
     const iso = date ? (date[1] || `${date[4]}-${date[3]}-${date[2]}`) : undefined;
@@ -149,13 +175,17 @@ export function extractShipmentDocumentFields(text: string, type: DocumentType):
   }
 
   if (type === "invoice") {
+    const modelRows = invoiceModelRows(source);
     const number = labelledValue(source, "(?:(?:commercial|tax)\\s+)?invoice\\s*(?:no\\.?|number|#|ref(?:erence)?|id)");
     return {
       invoiceNumber: identifier(number),
-      invoiceTotal: invoiceTotal(source),
+      ...invoiceTotal(source),
+      invoiceIncoterm: source.match(/\b(?:FOB|CFR|CIF)\b/i)?.[0].toUpperCase(),
+      modelRows,
       brand: labelledValue(source, "(?:vehicle\\s+)?brand|make|manufacturer"),
-      model: labelledValue(source, "(?:vehicle\\s+)?model(?:\\s+(?:name|no\\.?))?"),
-      cargoQuantity: positiveInteger(labelledValue(source, "(?:total\\s+)?(?:quantity|qty|units|packages)(?:\\s+total)?")),
+      model: modelRows ? undefined : labelledValue(source, "(?:vehicle\\s+)?model(?:\\s+(?:name|no\\.?))?"),
+      cargoQuantity: modelRows ? String(modelRows.split("\n").reduce((sum, row) => sum + Number(row.split("\t")[1]), 0))
+        : positiveInteger(labelledValue(source, "(?:total\\s+)?(?:quantity|qty|units|packages)(?:\\s+total)?")),
       cargo: /\b(?:spare parts|replacement parts)\b/i.test(source) ? "Spare Parts"
         : /\b(?:new vehicles|motor vehicles|vehicle model)\b/i.test(source) ? "Vehicles" : undefined,
     };
@@ -195,9 +225,10 @@ export function extractShipmentDocumentFields(text: string, type: DocumentType):
       ?? readReference(String.raw`(?:${bookingLabel})`),
     origin: labelledValue(headings, "port\\s+of\\s+(?:loading|shipment)|POL|load\\s+port"),
     dischargePort: labelledValue(headings, "port\\s+of\\s+(?:discharge|destination)|POD|discharge\\s+port"),
-    carrier: readCompany(String.raw`(?:ocean|actual|performing|contracting|sea)\s+carrier(?:\s+name)?|carrier\s*/\s*agent|carrier(?:\s*(?:name|company))?|shipping\s+company|liner`)
+    shippingLine: readCompany(String.raw`(?:shipping|ocean)\s+line(?:\s+name)?`) ?? readCompany(String.raw`(?:ocean|actual|performing|contracting|sea)\s+carrier(?:\s+name)?|carrier\s*/\s*agent|carrier(?:\s*(?:name|company))?|shipping\s+company|liner`)
       ?? transportCompany(carrierSignature) ?? (bill ? carrierCodes[bill.slice(0, 4)] : undefined),
-    shippingLine: readCompany(String.raw`(?:local|destination|delivery|discharge|port|shipping|carrier(?:'s)?)\s+agent(?:\s+(?:name|at destination))?|agent\s+(?:at|in)\s+(?:destination|discharge(?:\s+port)?|qatar|doha)(?:\s+name)?|(?:shipping|ocean)\s+line(?:\s*(?:/\s*local agent|name))?|for delivery(?: of (?:the )?goods)? (?:please )?(?:apply|contact)(?:\s+to)?|agent(?:\s+name)?`),
+    carrier: readCompany(String.raw`(?:freight\s+forwarder|(?:local|destination|delivery|discharge)\s+agent|agent\s+(?:at|in)\s+(?:destination|qatar|doha))(?:\s+name)?`)
+      ?.split(/\b(?:tel(?:ephone)?|phone|mobile|fax|address|p\.?\s*o\.?\s*box)\b|\+974/i)[0].replace(/[\s,;:-]+$/, ""),
     vesselImo: labelledValue(source, "(?:vessel\\s+)?IMO(?:\\s+(?:no\\.?|number))?")?.match(/^\d{7}\b/)?.[0],
     eta: isoDate(labelledValue(source, "Qatar\\s+ETA|destination\\s+ETA|estimated\\s+(?:date\\s+of\\s+)?arrival|ETA")),
     cargoQuantity: positiveInteger(quantity),
@@ -235,7 +266,8 @@ export function documentLayout(items: PdfText[]) {
 export function mergeDocumentFields(primary: DocumentFields, secondary: DocumentFields): DocumentFields {
   const fields = { ...primary };
   for (const key of Object.keys(secondary) as (keyof DocumentFields)[]) {
-    if (!fields[key] && secondary[key]) fields[key] = secondary[key];
+    if (key === "detectedType") fields.detectedType ??= secondary.detectedType;
+    else if (!fields[key] && secondary[key]) fields[key] = secondary[key];
   }
   return fields;
 }

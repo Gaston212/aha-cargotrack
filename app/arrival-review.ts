@@ -14,7 +14,7 @@ export function arrivalStopDetails(shipment: Shipment, stop: ArrivalStop) {
 
 export function etaReviewsDue(shipments: Shipment[], today: string) {
   return shipments.flatMap((shipment) => {
-    if (shipment.state !== "transit" || !today) return [];
+    if (shipment.state !== "transit" || shipment.arrivedOn || !today) return [];
     const stops: ArrivalStop[] = ["destination", "intermediate"];
     return stops.flatMap((stop) => {
       const details = arrivalStopDetails(shipment, stop);

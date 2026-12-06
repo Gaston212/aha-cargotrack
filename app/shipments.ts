@@ -1,3 +1,4 @@
+import type { ShipmentFinance } from "./shipment-finance";
 import type { ContainerCounts } from "./inspection-plan";
 import type { VehicleModel } from "./vehicle-models";
 
@@ -45,10 +46,12 @@ export function shipmentImportMissing(shipment: ShipmentSnapshot) {
 
 export type ArrivalStop = "destination" | "intermediate";
 
-export const shipmentModes = ["Container", "RORO", "LCL"] as const;
+export const shipmentModes = ["Container", "RORO", "LCL", "Air", "Land"] as const;
 
 export type Shipment = ArrivalPlan & {
   reference: string;
+  masterId?: string;
+  finance?: ShipmentFinance;
   cargo: string;
   brand?: string;
   model?: string;
@@ -106,7 +109,16 @@ export function modelSuggestions(value?: string) {
     .filter((name) => name && !/^(?:mix(?:ed)?(?: units?)?|units?)$/i.test(name));
 }
 
-export function shipmentChoices(shipments: Shipment[]) {
+export function supplierCountry(brand: string, shipments: Shipment[]) {
+  const name = brand.trim().toUpperCase();
+  const known = shipments.find((shipment) => shipment.brand?.trim().toUpperCase() === name
+    && shipment.origin.trim() && (shipment.finance || ["CHINA", "INDIA", "GERMANY", "UAE", "BELGIUM"].includes(shipment.origin.trim().toUpperCase())));
+  return known?.origin.trim().toUpperCase() ?? ({ JAC: "CHINA", TATA: "INDIA", XCMG: "CHINA" } as Record<string, string>)[name] ?? "";
+}
+
+export function shipmentChoices(shipments: Shipment[], brand?: string) {
+  const matchingBrand = brand?.trim().toLowerCase();
+  const modelShipments = matchingBrand ? shipments.filter((shipment) => shipment.brand?.trim().toLowerCase() === matchingBrand) : shipments;
   function unique(values: (string | undefined)[]) {
     const names = new Map<string, string>();
     for (const value of values) {
@@ -117,10 +129,10 @@ export function shipmentChoices(shipments: Shipment[]) {
   }
   return {
     brand: unique(shipments.map((shipment) => shipment.brand)),
-    model: unique(shipments.flatMap((shipment) => [shipment.model, ...(shipment.vehicleModels ?? []).map(({ model }) => model)].flatMap(modelSuggestions))),
+    model: unique(modelShipments.flatMap((shipment) => [shipment.model, ...(shipment.vehicleModels ?? []).map(({ model }) => model)].flatMap(modelSuggestions))),
     carrier: unique(shipments.map((shipment) => shipment.carrier)),
     shippingLine: unique(shipments.map((shipment) => shipment.shippingLine)),
-    invoiceNumber: unique(shipments.flatMap((shipment) => shipment.invoiceItems?.map((invoice) => invoice.number) ?? [])),
+    invoiceNumber: unique(shipments.flatMap((shipment) => (shipment.finance?.invoices ?? shipment.invoiceItems ?? []).map((invoice) => invoice.number))),
   };
 }
 export type ShipmentChoices = ReturnType<typeof shipmentChoices>;

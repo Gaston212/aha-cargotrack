@@ -5,10 +5,12 @@ import { qatarCalendarDay } from "./arrival-review";
 import { ShipmentDocumentFields } from "./shipment-documents";
 import { readShipmentDocument, type ShipmentDocumentType } from "./shipment-document-reader";
 import { ShipmentScanButtons } from "./shipment-scan-buttons";
+import { shipmentFinance } from "./shipment-finance";
+import { ShipmentFinanceFields } from "./shipment-finance-fields";
 import { EstimatedFundSummary } from "./estimated-fund-summary";
 import { readArrivalPlan, ShipmentArrivalFields } from "./shipment-arrival";
 import { AdditionalVehicleModels, readVehicleModels } from "./vehicle-models";
-import { clearanceImpliesCanReceived, clearanceStates, isDelivered, isDischarged, shipmentCanReceived, shipmentClearance, shipmentModes, shipmentStates, type Shipment, shipmentChoices } from "./shipments";
+import { clearanceImpliesCanReceived, clearanceStates, isDelivered, isDischarged, shipmentCanReceived, shipmentClearance, shipmentModes, shipmentStates, supplierCountry, type Shipment, shipmentChoices } from "./shipments";
 
 type EditProps = {
   shipment: Shipment;
@@ -19,11 +21,13 @@ type EditProps = {
 
 export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProps) {
   const [state, setState] = useState(shipment.state);
-  const [dischargedOn, setDischargedOn] = useState(shipment.dischargedOn ?? "");
+  const [dischargedOn, setDischargedOn] = useState(shipment.arrivedOn || shipment.dischargedOn || "");
+  const [financeFields, setFinance] = useState(() => shipmentFinance(shipment));
+  const [primaryQuantity, setPrimaryQuantity] = useState(String(shipment.vehicleModels?.[0]?.quantity ?? shipment.cargoQuantity ?? ""));
   const initialCounts = shipment.containerCounts;
   const mixedSizes = Boolean(initialCounts?.twenty && initialCounts.forty);
-  const [containerSize, setContainerSize] = useState<"mixed" | "20" | "40">(
-    mixedSizes ? "mixed" : initialCounts?.twenty ? "20" : "40");
+  const [containerSize, setContainerSize] = useState<"mixed" | "20" | "40" | "">(
+    mixedSizes ? "mixed" : initialCounts?.twenty ? "20" : initialCounts?.forty ? "40" : "");
   const [clearance, setClearance] = useState(shipmentClearance(shipment) ?? "pending");
   const [canReceived, setCanReceived] = useState(shipmentCanReceived(shipment));
   const [error, setError] = useState("");
@@ -42,29 +46,33 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
   const [models, setModels] = useState(() => shipment.vehicleModels?.slice(1).map((entry) => ({
     model: entry.model, quantity: String(entry.quantity),
   })) ?? []);
-  const [invoiceItems, setInvoiceItems] = useState(() => shipment.invoiceItems?.length ? shipment.invoiceItems.map((item) => ({
-    number: item.number, amount: String(item.amountUsd ?? ""),
-  })) : [{ number: "", amount: String(shipment.invoiceAmountUsd ?? "") }]);
-  const choices = shipmentChoices(shipments);
+  const [invoiceItems, setInvoiceItems] = useState(() => financeFields.invoices.length ? financeFields.invoices.map((item) => ({
+    number: item.number, amount: String(item.amount ?? ""),
+  })) : [{ number: "", amount: "" }]);
+  const [brand, setBrand] = useState(shipment.brand ?? "");
+  const choices = shipmentChoices(shipments, brand);
   const [estimateFields, setEstimateFields] = useState({
     cargo: shipment.cargo,
     shipmentMode: shipment.shipmentMode ?? "Container",
-    cargoQuantity: String(shipment.vehicleModels?.[0]?.quantity ?? shipment.cargoQuantity ?? ""),
+    cargoQuantity: String(shipment.cargoQuantity ?? ""),
     freightUnits: String(shipment.freightUnits ?? (initialCounts ? initialCounts.twenty + initialCounts.forty : "")),
   });
   const showClearance = Boolean(dischargedOn) && isDischarged(state);
   const savedClearance = showClearance ? (isDelivered(state) ? "cleared" : clearance) : undefined;
   const autoCanReceived = clearanceImpliesCanReceived(savedClearance);
   const { cargo, shipmentMode, cargoQuantity, freightUnits } = estimateFields;
-  const vehicleModels = cargo === "Vehicles" && models.length ? readVehicleModels({ model, quantity: cargoQuantity }, models) : null;
+  const vehicleModels = cargo === "Vehicles" && model ? readVehicleModels({ model, quantity: primaryQuantity }, models) : null;
+  const invoiceEntries = invoiceItems.filter(({ number, amount }) => number.trim() || amount).map(({ number, amount }) => ({
+    number: number.trim(), amount: amount ? Number(amount) : null,
+  }));
   const estimate = {
     cargo, shipmentMode,
-    invoiceAmountUsd: invoiceItems.some(({ amount }) => amount)
-      ? Number(invoiceItems.reduce((sum, { amount }) => sum + Number(amount || 0), 0).toFixed(2)) : null,
-    cargoQuantity: vehicleModels?.length ? vehicleModels.reduce((sum, entry) => sum + entry.quantity, 0) : cargoQuantity ? Number(cargoQuantity) : null,
-    freightUnits: freightUnits ? Number(freightUnits) : null,
+    finance: { ...financeFields, invoices: invoiceEntries,
+      invoiceCount: invoiceEntries.length === financeFields.invoices.length ? financeFields.invoiceCount : undefined },
+    cargoQuantity: cargoQuantity ? Number(cargoQuantity) : null,
+    freightUnits: shipmentMode === "Container" && freightUnits ? Number(freightUnits) : null,
     containerCounts: shipmentMode !== "Container" ? null : containerSize === "mixed" ? initialCounts
-      : freightUnits ? { twenty: containerSize === "20" ? Number(freightUnits) : 0,
+      : freightUnits && containerSize ? { twenty: containerSize === "20" ? Number(freightUnits) : 0,
         forty: containerSize === "40" ? Number(freightUnits) : 0 } : null,
   };
 
@@ -86,8 +94,8 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
     const origin = read("origin");
     const destination = read("destination");
     const carrier = read("carrier");
-    if (cargo === "Vehicles" && models.length && !vehicleModels) {
-      setError("Complete the model and quantity for each vehicle model.");
+    if (cargo === "Vehicles" && (!vehicleModels || vehicleModels.reduce((sum, item) => sum + item.quantity, 0) !== estimate.cargoQuantity)) {
+      setError("Enter each model quantity. Their total must match QTY.");
       return;
     }
     if (!destination) {
@@ -109,7 +117,7 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
 
     onSave({
       ...shipment, ...arrival, ...estimate,
-      origin, destination, carrier, destinationCountry: "QA", state, dischargedOn,
+      origin, destination, carrier, destinationCountry: "QA", state, dischargedOn, arrivedOn: dischargedOn,
       clearedOn: savedClearance === "cleared" ? read("clearedOn") : "",
       deliveredOn: isDelivered(state) ? read("deliveredOn") : "",
       closedOn: state === "closed" ? read("closedOn") : "",
@@ -117,9 +125,6 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
       shippingLine: read("shippingLine"), vesselImo: read("vesselImo"),
       brand: read("brand"), model: cargo === "Vehicles" ? model.trim() : "", vehicleModels: vehicleModels ?? undefined,
       containerNumbers, vinNumbers, notes: read("notes"), landViaOman: shipment.landViaOman,
-      invoiceItems: invoiceItems.filter(({ number, amount }) => number.trim() || amount).map(({ number, amount }) => ({
-        number: number.trim(), amountUsd: amount ? Number(amount) : null,
-      })),
       clearance: savedClearance,
       originalDocumentsReceived: form.get("originalDocumentsReceived") === "yes",
       canReceived: canReceived || autoCanReceived,
@@ -135,10 +140,10 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
     try {
       const data = await readShipmentDocument(file, type, setScanStatus);
       const fields: [ScanField, string][] = [
-        ["billOfLading", "B/L number"], ["bookingReference", "Booking reference"], ["carrier", "Carrier"],
-        ["shippingLine", "Local agent"], ["origin", "Port of loading"], ["vesselImo", "Vessel IMO"],
+        ["billOfLading", "B/L number"], ["bookingReference", "Booking reference"], ["carrier", "Freight Forwarder"],
+        ["shippingLine", "Shipping line"], ["vesselImo", "Vessel IMO"],
         ["containerNumbers", "Container numbers"], ["vinNumbers", "VIN list"],
-        ["invoiceNumber", "Invoice number"], ["invoiceTotal", "Invoice total (USD)"],
+        ["invoiceNumber", "Invoice number"], ["invoiceTotal", "Invoice amount"],
       ];
       const suggestions = fields.flatMap(([key, label]) => {
         const value = data[key];
@@ -225,7 +230,7 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
               {Object.entries(shipmentStates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <label>Actual discharge date
+          <label>ATA
             <input type="date" value={dischargedOn} required={isDischarged(state) && (!isDischarged(shipment.state) || Boolean(shipment.dischargedOn))} onChange={(event) => {
               const next = event.target.value;
               setDischargedOn(next);
@@ -233,6 +238,10 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
               if (!next) setClearance("pending");
             }} />
           </label>
+          <button type="button" className="detail-button" onClick={(event) => {
+            const eta = String(new FormData(event.currentTarget.form!).get("eta") ?? "");
+            if (eta) { setDischargedOn(eta); if (!isDischarged(state)) setState("port"); }
+          }}>Use ETA</button>
           {showClearance && (
             <label>Clearance status
               <select value={isDelivered(state) ? "cleared" : clearance} disabled={isDelivered(state)}
@@ -255,8 +264,13 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
       <fieldset className="intake-section">
         <legend>Cargo Information</legend>
         <div className="intake-grid">
-          <label>Brand<input list="edit-brand" name="brand" defaultValue={shipment.brand} /></label>
-          {cargo === "Vehicles" && <label>Model<input list="edit-model" value={model} onChange={(event) => setModel(event.target.value)} /></label>}
+          <label>Brand<input list="edit-brand" name="brand" value={brand} onChange={(event) => {
+            const value = event.target.value;
+            setBrand(value);
+            setScannedFields((current) => ({ ...current, origin: supplierCountry(value, shipments) }));
+          }} /></label>
+          {cargo === "Vehicles" && <label>Model 1 quantity<input type="number" min="1" step="1" value={primaryQuantity} onChange={(event) => setPrimaryQuantity(event.target.value)} /></label>}
+          {cargo === "Vehicles" && <label>Model 1<input list="edit-model" value={model} onChange={(event) => setModel(event.target.value)} /></label>}
           <label>Product Type
             <select value={cargo} onChange={(event) => setEstimateField("cargo", event.target.value)}>
               <option>Vehicles</option>
@@ -268,20 +282,21 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
               {shipmentModes.map((mode) => <option key={mode}>{mode}</option>)}
             </select>
           </label>
-          <label>{cargo === "Vehicles" ? "Vehicle quantity" : "Package count (PKG)"}
+          <label>{cargo === "Vehicles" ? "QTY (total vehicles)" : "Package count (PKG)"}
             <input type="number" min="1" step="1" value={cargoQuantity}
               onChange={(event) => setEstimateField("cargoQuantity", event.target.value)} />
           </label>
-          {cargo === "Vehicles" && <div className="full-field"><AdditionalVehicleModels entries={models} onChange={setModels} /></div>}
-          {shipmentMode === "Container" && <label className="intake-check">
-            <input type="checkbox" checked={containerSize === "20"} onChange={(event) => setContainerSize(event.target.checked ? "20" : "40")} /> Use 20 ft containers
-          </label>}
+          {cargo === "Vehicles" && <div className="full-field"><AdditionalVehicleModels list="edit-model" entries={models} onChange={setModels} /></div>}
+          {shipmentMode === "Container" && <label>Container Size<select value={containerSize}
+            onChange={(event) => setContainerSize(event.target.value as "20" | "40" | "" | "mixed")}>
+            <option value="">Select size</option><option value="20">20 FT</option><option value="40">40 FT</option>
+            {mixedSizes && <option value="mixed">Existing mixed sizes</option>}
+          </select></label>}
           {containerSize === "mixed" && shipmentMode === "Container" && <p className="intake-hint">Saved sizes: {initialCounts?.twenty} × 20 ft and {initialCounts?.forty} × 40 ft.</p>}
-          {shipmentMode !== "RORO" && <label>{shipmentMode === "LCL" ? "Chargeable freight units"
-            : containerSize === "mixed" ? "Total container count" : `${containerSize} ft container count`}
+          {shipmentMode === "Container" && <label>Container count
             <input type="number" min="1" step="1" value={freightUnits}
               onChange={(event) => {
-                if (containerSize === "mixed") setContainerSize("40");
+                if (containerSize === "mixed") setContainerSize("");
                 setEstimateField("freightUnits", event.target.value);
               }} />
           </label>}
@@ -310,28 +325,28 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
       <fieldset className="intake-section">
         <legend>Vessel &amp; Logistics</legend>
         <div className="intake-grid">
-          <label>Origin port<input {...scannedInput("origin")} /></label>
+          <label>POL (Supplier Country)<input {...scannedInput("origin")} /></label>
           <label>Final destination in Qatar<input name="destination" defaultValue={shipment.destination || "Hamad Port"} required /></label>
           <label>Vessel IMO<input {...scannedInput("vesselImo")} inputMode="numeric" maxLength={7} /></label>
         </div>
       </fieldset>
       <fieldset className="intake-section">
-        <legend>Shipping Line (Local Agent)</legend>
+        <legend>Shipping Line &amp; Freight Forwarder</legend>
         <div className="intake-grid">
-          <label>Carrier / Agent<input list="edit-carrier" {...scannedInput("carrier")} /></label>
+          <label>Freight Forwarder<input list="edit-carrier" {...scannedInput("carrier")} /></label>
           <label>Shipping line<input list="edit-shippingLine" {...scannedInput("shippingLine")} /></label>
         </div>
       </fieldset>
       <ShipmentDocumentFields shipment={shipment} canReceived={canReceived} autoCanReceived={autoCanReceived}
         onCanChange={setCanReceived} />
       <fieldset className="intake-section">
-        <legend>Financial Documentation &amp; Estimates</legend>
+        <legend>Invoicing &amp; Costs</legend>
         {scanSection("invoice", "invoice")}
         {invoiceItems.map((item, index) => <div className="intake-invoice" key={index}>
           <label>Invoice number<input list="edit-invoiceNumber" value={item.number} onChange={(event) => {
             setInvoiceItems(invoiceItems.map((invoice, position) => position === index ? { ...invoice, number: event.target.value } : invoice));
           }} /></label>
-          <label>Total (USD)<input type="number" step=".01" min=".01" value={item.amount} onChange={(event) => {
+          <label>Invoice amount ({financeFields.currency})<input type="number" step=".01" min=".01" value={item.amount} onChange={(event) => {
             setInvoiceItems(invoiceItems.map((invoice, position) => position === index ? { ...invoice, amount: event.target.value } : invoice));
           }} /></label>
           {index > 0 && <button type="button" className="detail-button" onClick={() =>
@@ -340,6 +355,7 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
         <button type="button" className="detail-button" onClick={() => setInvoiceItems([
           ...invoiceItems, { number: "", amount: "" },
         ])}>Add invoice</button>
+        <ShipmentFinanceFields value={financeFields} onChange={setFinance} />
         <EstimatedFundSummary inputs={estimate} />
       </fieldset>
       <label>Notes<textarea rows={3} name="notes" defaultValue={shipment.notes} /></label>
