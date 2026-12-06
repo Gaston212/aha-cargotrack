@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Activity, BarChart3, CalendarDays, ChevronDown, CircleHelp, Database, Filter, Globe, Layers3, Play, Printer, RotateCw, ScanSearch, ShieldAlert, Square, Timer, TrendingUp, Zap } from "lucide-react";
+import { vehicleGroups } from "./received-vehicles";
 import { Bars, Heat, PeriodColumns, Share, Trend } from "./vba-charts";
 import { locale, periodText, translate, valueText, type Language, type Message } from "./analytics-language";
 import { buildDataset, dashboard, fields, quality, type Dataset, type Field, type Measure, type Selection } from "./vba-analytics";
@@ -66,7 +67,7 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
   const check = useMemo(() => quality(data),[data]);
   const selected = period === "" || data.periods.choices.includes(period ?? "") ? period ?? "" : data.periods.initial;
   const full = useMemo(() => dashboard(data,selection,selected),[data,selection,selected]);
-  const frames = [...new Set(full.trend.map(({ rows }) => rows.at(-1)?.day ?? "").filter(Boolean))];
+  const frames = full.trend.map(({ rows }) => rows.reduce((last, { day }) => day > last ? day : last, ""));
   const active = play === null ? full : dashboard(data,selection,selected,frames[play]);
   const t = (key: Message) => translate(language,key);
   const name = (field?: Measure) => !field ? t("group") : field === "records" ? t("records") : language === "ar" ? fields[field].ar : fields[field].label;
@@ -86,6 +87,17 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
   const mainKpi = active.snapshots[0];
   const activeChange = mainKpi?.change;
   const observed = active.selected.length;
+  const categoryFilters = data.profiles.filter(({field,distinct}) => ["category","item"].includes(fields[field].kind) && distinct >= 2 && distinct <= 30)
+    .map(({field}) => {
+      const options = [...new Set(data.rows.map(({values}) => String(values[field] ?? "")))].sort();
+      const choices = selection[field] ?? [];
+      return { field, control: <details key={field} className="aurora-slicer">
+        <summary><Filter size={14} aria-hidden="true" /><span>{name(field)}{choices.length ? ` · ${choices.length}` : ""}</span><ChevronDown size={14} aria-hidden="true" /></summary>
+        <div><button type="button" className="detail-button" disabled={!choices.length} onClick={() => { setSelection({...selection,[field]:[]}); stop(); }}>{t("clear")}</button>
+          {options.map((value) => <label key={value}><input type="checkbox" checked={choices.includes(value)} onChange={(event) => toggleFilter(field,value,event.target.checked)} /><bdi>{valueLabel(value)}</bdi></label>)}
+        </div>
+      </details> };
+    });
 
   useEffect(() => {
     if (play == null) return;
@@ -115,7 +127,7 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
   function pick(entries: typeof full.ranked, label: string) {
     const group = entries.find((entry) => entry.label === label);
     if (!group) return;
-    setDetail({ label: valueLabel(label), rows: group.rows });
+    setDetail({ label, rows: group.rows });
     window.requestAnimationFrame(() => targets.current?.scrollIntoView({block:"nearest"}));
   }
   function chooseAccent(value: Accent) {
@@ -125,7 +137,15 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
   }
   const formatKpi = (row: KPIRow, value: number | null) => row.kind === "share" && value != null ? percent(value) : format(value,row.measure,true);
   const empty = <p className="aurora-empty">{t("noRows")}</p>;
-  const reportDate = data.periods.dates[0] ? `${data.periods.dates[0]} — ${data.periods.dates.at(-1)}` : t("noDateRange");
+  const reportDays = full.selected.map(({ day }) => day).filter(Boolean).sort();
+  const firstReportDay = reportDays.at(0);
+  const lastReportDay = reportDays.at(-1);
+  const reportDate = firstReportDay && lastReportDay
+    ? firstReportDay === lastReportDay ? firstReportDay : `${firstReportDay} — ${lastReportDay}`
+    : t("noDateRange");
+  const reportFilters = Object.entries(selection)
+    .filter(([, values]) => values.length > 0)
+    .map(([field, values]) => `${name(field as Field)} · ${values.map(valueLabel).join(", ")}`);
   const comparisonNote = active.matched ? `${t("matching")} · ${format(active.matched)}. ${t("matchedHint")}` : selected ? t("noComparison") : t("differentPeriods");
   const leading = active.ranked.at(0);
   const lowest = active.ranked.at(-1);
@@ -153,6 +173,7 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
   const visibleColumns: Field[] = [...new Set<Field>(["id",...(data.dateField ? [data.dateField] : []),"brand","model","cargo","carrier","qty","invoice","fund","status"])];
   const rowsPerPage = 25;
   const pageCount = Math.max(1,Math.ceil(active.selected.length / rowsPerPage));
+  const modelBreakdown = vehicleGroups(active.selected.map(({ shipment }) => shipment)).groups;
   const cleanRows = active.selected.slice(page * rowsPerPage,(page + 1)*rowsPerPage);
 
   function executive() {
@@ -162,7 +183,7 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
           rows={active.snapshots.map((entry) => [caption(entry,name,t,language),formatKpi(entry,entry.all),formatKpi(entry,active.matched && entry.now != null ? entry.now : entry.value),
             formatKpi(entry,active.matched ? entry.past : null),entry.change == null ? "—" : percent(entry.change,true)])} />
       </Panel>
-      {!!active.compareTrend.length && <Panel title={t("matching")} icon={<CalendarDays size={19} />} note={`${selected} · ${active.earlier}`}>
+      {!!active.compareTrend.length && <Panel title={t("matching")} icon={<CalendarDays size={19} />} note={`${dateLabel(selected)} · ${dateLabel(active.earlier)}`}>
         <PeriodColumns points={active.compareTrend} format={mainFormat} label={(label) => format(Number(label))}
           current={t("current")} previous={t("previous")} />
       </Panel>}
@@ -174,7 +195,7 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
           <ul className="report-notes">{(recommendations.length ? recommendations : [t("neutral")]).map((line) => <li key={line}>{line}</li>)}</ul>
         </Panel>
       </div>
-      <Panel title={t("leader")} icon={<TrendingUp size={19} />} note={name(data.detail)}>
+      <Panel title={t("leader")} icon={<TrendingUp size={19} />} note={`${name(data.main)} · ${name(data.detail)}`}>
         <GridTable columns={[t("top"),name(data.main),t("bottom"),name(data.main)]} rows={active.items.slice(0,5).map((entry,i) => {
           const bottom = active.items.at(-1-i)!;
           return [valueLabel(entry.label),mainFormat(entry.value),valueLabel(bottom.label),mainFormat(bottom.value)];
@@ -223,25 +244,21 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
         <label>{t("period")}<select aria-label={t("period")} value={selected} onChange={(event) => { setPeriod(event.target.value); stop(); }}>
           <option value="">{t("all")}</option>{data.periods.choices.map((choice) => <option value={choice} key={choice}>{dateLabel(choice)}</option>)}
         </select></label>
-        <label>{t("date")}<select aria-label={t("date")} value={dateField ?? ""} onChange={(event) => { setDate(event.target.value ? event.target.value as Field : undefined); setPeriod(undefined); stop(); }}>
-          <option value="">{data.dateField ? name(data.dateField) : "—"} · {t("auto")}</option>{data.dateCandidates.map(({field}) => <option key={field} value={field}>{name(field)}</option>)}
-        </select></label>
         <label>{t("measure")}<select aria-label={t("measure")} value={measure ?? ""} onChange={(event) => { setMeasure(event.target.value ? event.target.value as Measure : undefined); stop(); }}>
           <option value="">{name(data.main)} · {t("auto")}</option><option value="records">{t("records")}</option>
           {data.profiles.filter(({field,distinct}) => fields[field].kind === "number" && distinct > 0).map(({field}) => <option key={field} value={field}>{name(field)}</option>)}
         </select></label>
-        {data.profiles.filter(({field,distinct}) => ["category","item"].includes(fields[field].kind) && distinct >= 2 && distinct <= 30)
-          .map(({field}) => {
-            const options = [...new Set(data.rows.map(({values}) => String(values[field] ?? "")))].sort();
-            const choices = selection[field] ?? [];
-            return <details key={field} className="aurora-slicer">
-              <summary><Filter size={14} aria-hidden="true" /><span>{name(field)}{choices.length ? ` · ${choices.length}` : ""}</span><ChevronDown size={14} aria-hidden="true" /></summary>
-              <div><button type="button" className="detail-button" disabled={!choices.length} onClick={() => { setSelection({...selection,[field]:[]}); stop(); }}>{t("clear")}</button>
-                {options.map((value) => <label key={value}><input type="checkbox" checked={choices.includes(value)} onChange={(event) => toggleFilter(field,value,event.target.checked)} /><bdi>{valueLabel(value)}</bdi></label>)}
-              </div>
-            </details>;
-          })}
+        {categoryFilters.filter(({ field }) => field === "brand" || field === "cargo").map(({ control }) => control)}
       </div>
+      <details className="aurora-more-filters">
+        <summary>{t("moreFilters")}</summary>
+        <div className="aurora-filter-grid">
+          <label>{t("date")}<select aria-label={t("date")} value={dateField ?? ""} onChange={(event) => { setDate(event.target.value ? event.target.value as Field : undefined); setPeriod(undefined); stop(); }}>
+            <option value="">{data.dateField ? name(data.dateField) : "—"} · {t("auto")}</option>{data.dateCandidates.map(({field}) => <option key={field} value={field}>{name(field)}</option>)}
+          </select></label>
+          {categoryFilters.filter(({ field }) => field !== "brand" && field !== "cargo").map(({ control }) => control)}
+        </div>
+      </details>
       <div className="aurora-toolbar">
         <p aria-live="polite"><Database size={16} aria-hidden="true" /> {t("selected")} {format(observed)} / {format(data.rows.length)}
           {play != null && frames[play] && <span className="aurora-shift">{t("playing")} {dateLabel(frames[play])}</span>}</p>
@@ -251,7 +268,7 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
           <button type="button" className="detail-button" title={t("playHelp")} disabled={frames.length < 2 && play == null} onClick={() => {
             setScreen("overview");setStep(null);setPlay(play == null ? 0 : null);setTick((n) => n+1);
           }}>{play == null ? <Timer size={16} aria-hidden="true" /> : <Square size={15} aria-hidden="true" />}{t(play == null ? "play" : "stop")}</button>
-          <button type="button" className="detail-button aurora-action" disabled={play != null || !data.rows.length} onClick={() => window.print()}><Printer size={16} aria-hidden="true" />{t("print")}</button>
+          <button type="button" className="detail-button aurora-action" disabled={play != null || !full.selected.length} onClick={() => void document.fonts.ready.then(() => window.print())}><Printer size={16} aria-hidden="true" />{t("print")}</button>
         </div>
       </div>
     </section>
@@ -266,7 +283,7 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
             <div className="aurora-gauge"><span>{t("progress")}</span><strong>{percent(mainKpi.now/mainKpi.past)}</strong>
               <meter min={0} max={Math.max(1,mainKpi.now/mainKpi.past)} value={mainKpi.now/mainKpi.past} aria-label={t("progress")} /></div> : null}
         </section>
-        <Panel id="report-ranking" title={t("rank")} icon={<BarChart3 size={19} />} note={data.first ? name(data.first) : t("distribution")}>
+        <Panel id="report-ranking" title={t("rank")} icon={<BarChart3 size={19} />} note={data.first ? `${name(data.main)} · ${name(data.first)}` : t("distribution")}>
           {active.ranked.length ? <Bars points={active.ranked.slice(0,7)} format={mainFormat} label={valueLabel} onPick={(label) => pick(active.ranked,label)} /> : empty}
         </Panel>
       </div>
@@ -283,13 +300,13 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
             secondary={data.secondary ? { label:name(data.secondary), values:active.trend.map(({secondary}) => secondary ?? 0),
               format:(value) => format(value,data.secondary,true) } : undefined} /> : <p className="aurora-empty">{t("noDate")}</p>}
         </Panel>
-        <Panel title={t("share")} icon={<Layers3 size={19} />} note={name(data.share)}>
+        <Panel title={t("share")} icon={<Layers3 size={19} />} note={`${name(data.main)} · ${name(data.share)}`}>
           <Share points={active.share} format={mainFormat} percent={percent} label={valueLabel} empty={t("noPositive")} onPick={(label) => pick(active.share,label)} />
         </Panel>
-        <Panel id="report-heat" title={t("heat")} icon={<Activity size={19} />} note={data.first ? name(data.first) : t("distribution")}>
+        <Panel id="report-heat" title={t("heat")} icon={<Activity size={19} />} note={data.first ? `${name(data.main)} · ${name(data.first)}` : t("distribution")}>
           {active.heat.length && active.trend.length ? <Heat rows={active.heat} labels={active.trend.map(({label}) => label)} name={valueLabel} group={name(data.first)} format={mainFormat} date={dateLabel} /> : empty}
         </Panel>
-        <Panel title={t("leader")} icon={<BarChart3 size={19} />} note={name(data.detail)}>
+        <Panel title={t("leader")} icon={<BarChart3 size={19} />} note={`${name(data.main)} · ${name(data.detail)}`}>
           {active.items.length ? <div className="aurora-leader"><div><h3>{t("top")}</h3><Bars points={active.items.slice(0,5)} format={mainFormat} label={valueLabel} onPick={(label) => pick(active.items,label)} /></div>
             <div><h3>{t("bottom")}</h3><Bars points={[...active.items].reverse().slice(0,5)} format={mainFormat} label={valueLabel} onPick={(label) => pick(active.items,label)} /></div></div> : empty}
         </Panel>
@@ -300,7 +317,11 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
           <ul className="aurora-alerts">{findings.map(({label,result,tone}) => <li key={label} data-level={tone}><strong>{result}</strong><span>{label}</span></li>)}</ul>
         </Panel>
       </div>
-      {detail && <section ref={targets}><Panel title={t("drill")} icon={<ScanSearch size={19} />} note={detail.label}>
+      {!!modelBreakdown.length && <Panel title={t("modelBreakdown")} icon={<BarChart3 size={19} />}>
+        <GridTable columns={[name("brand"), name("model"), t("vehicleUnits")]}
+          rows={modelBreakdown.map(([, group]) => [group.brand, group.model, format(group.quantity)])} />
+      </Panel>}
+      {detail && <section ref={targets}><Panel title={t("drill")} icon={<ScanSearch size={19} />} note={valueLabel(detail.label)}>
         <ul className="aurora-rows">{detail.rows.map(({shipment}) => <li key={shipment.reference}><button type="button" className="operations-row" onClick={() => onView(shipment)}><bdi>{shipmentTitle(shipment)}</bdi></button></li>)}</ul>
       </Panel></section>}
     </div>}
@@ -324,8 +345,13 @@ export function ShipmentAnalytics({ shipments, onView }: { shipments: Shipment[]
         <button type="button" className="detail-button aurora-action" onClick={() => setStep(step+1 < tour.length ? step+1 : null)}>{t(step+1 < tour.length ? "next" : "finish")}</button></div>
     </aside>}
     <div className="report-print">
-      <h1>{t("printTitle")}</h1><p>{t("reference")} · {t("dateRange")} <bdi>{reportDate}</bdi></p>
-      {executive()}{qualityReport(false)}
+      <h1>{t("printTitle")}</h1>
+      <p>{t("reference")} · {t("records")} <bdi>{format(full.selected.length)}</bdi></p>
+      <p>{t("period")} · <bdi>{selected ? dateLabel(selected) : t("all")}</bdi> · {name(data.dateField)} · <bdi>{reportDate}</bdi></p>
+      {!!reportFilters.length && <p>{t("filters")} · <bdi>{reportFilters.join(" / ")}</bdi></p>}
+      {executive()}
+      <h2 className="report-quality-heading">{t("registerQuality")}</h2>
+      {qualityReport(false)}
     </div>
   </div>;
 }

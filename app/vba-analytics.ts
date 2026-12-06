@@ -1,10 +1,11 @@
+import { calculateRegisterFinance } from "./shipment-finance";
 import { calculateEstimatedFund } from "./estimated-fund";
 import { shipmentContainerCount, shipmentStates, type Shipment } from "./shipments";
 
 export const fields = {
   id: { label: "Shipment ID", ar: "معرّف الشحنة", kind: "id", read: (s: Shipment) => s.reference },
   eta: { label: "Qatar ETA", ar: "الوصول المتوقع إلى قطر", kind: "date", read: (s: Shipment) => s.eta },
-  atd: { label: "Actual discharge (ATD)", ar: "التفريغ الفعلي", kind: "date", read: (s: Shipment) => s.dischargedOn },
+  atd: { label: "Qatar ATA", ar: "الوصول الفعلي إلى قطر", kind: "date", read: (s: Shipment) => s.arrivedOn || s.dischargedOn },
   cleared: { label: "Clearance date", ar: "تاريخ التخليص", kind: "date", read: (s: Shipment) => s.clearedOn },
   delivered: { label: "Delivery date", ar: "تاريخ التسليم", kind: "date", read: (s: Shipment) => s.deliveredOn },
   closed: { label: "Closure date", ar: "تاريخ الإغلاق", kind: "date", read: (s: Shipment) => s.closedOn },
@@ -23,7 +24,8 @@ export const fields = {
   units: { label: "Freight units", ar: "وحدات الشحن", kind: "number", read: (s: Shipment) => s.freightUnits },
   containers: { label: "Container count", ar: "عدد الحاويات", kind: "number", read: (s: Shipment) =>
     (s.shipmentMode ?? "Container") === "Container" && (s.freightUnits != null || s.containerCounts) ? shipmentContainerCount(s) : undefined },
-  invoice: { label: "Invoice amount", ar: "قيمة الفواتير", kind: "number", currency: "USD", read: (s: Shipment) => s.invoiceAmountUsd },
+  invoice: { label: "Invoice amount (QAR)", ar: "قيمة الفواتير بالريال", kind: "number", currency: "QAR", read: (s: Shipment) => calculateRegisterFinance(s).invoiceQar },
+  actualExpenses: { label: "Actual local expenses", ar: "المصاريف المحلية الفعلية", kind: "number", currency: "QAR", read: (s: Shipment) => s.finance?.actualExpenses },
   fund: { label: "Estimated cost", ar: "التكلفة المقدّرة", kind: "number", currency: "QAR", read: (s: Shipment) => calculateEstimatedFund(s)?.total },
 } as const;
 
@@ -89,7 +91,8 @@ function scoreDimension(item: Profile, rowCount: number, primary: boolean) {
 export function buildDataset(shipments: Shipment[], dateOverride?: Field, measureOverride?: Measure) {
   const audit: Counts = { spaces: 0, casing: 0, numbers: 0, dates: 0, invalidNumbers: 0, invalidDates: 0 };
   const cases = new Map<string, string>();
-  const rawRows = shipments.map((shipment): Row => {
+  const datedShipments = shipments.filter((shipment) => readDate(shipment.eta));
+  const rawRows = datedShipments.map((shipment): Row => {
     const values = {} as Record<Field, Cell>;
     for (const field of fieldKeys) {
       const descriptor = fields[field];

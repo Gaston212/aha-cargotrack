@@ -1,4 +1,7 @@
 .aurora-analytics {
+  --body-font: "Inter Variable", sans-serif;
+  --display-font: var(--body-font);
+  font-family: var(--body-font);
   --aurora-panel: var(--glass-panel);
   --aurora-shadow: var(--glass-shadow);
   --aurora-edge: var(--glass-edge);
@@ -22,6 +25,9 @@
   border: 1px solid var(--aurora-edge); border-radius: 9px; background: var(--input); color: var(--ink);
 }
 .aurora-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .65rem; }
+.aurora-more-filters { margin-top: .75rem; }
+.aurora-more-filters > summary { width: fit-content; cursor: pointer; color: var(--ink); font-weight: 650; }
+.aurora-more-filters > .aurora-filter-grid { margin-top: .6rem; }
 .aurora-toolbar { margin-top: .75rem; }
 .aurora-tabs { display: flex; flex-wrap: wrap; gap: .35rem; padding: .3rem; width: fit-content; border-radius: 13px; background: var(--aurora-panel); border: 1px solid var(--aurora-edge); }
 .aurora-tabs button { padding: .57rem .8rem; min-height: 41px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 700; font-size: .875rem; }
@@ -154,10 +160,8 @@
   .aurora-kpi > strong { font-size: clamp(1.04rem, 1.28vw, 1.34rem); }
 }
 .aurora-analytics[lang="ar"] {
-  --body-font: "Tajawal", sans-serif;
-  --display-font: "Tajawal", sans-serif;
+  --body-font: "Inter Variable", "IBM Plex Sans Arabic", sans-serif;
   --chart-origin: right;
-  font-family: var(--body-font);
 }
 .aurora-analytics[lang="ar"] :is(h1,h2,h3,.aurora-figure) { font-family: var(--display-font); letter-spacing: 0; }
 .aurora-analytics[lang="ar"] .aurora-trend svg { direction: ltr; font-family: var(--body-font); }
@@ -169,6 +173,7 @@
 .aurora-slicer div label { display: flex; align-items: center; gap: .35rem; color: var(--ink); }
 .aurora-heading h1 { font-family: var(--display-font); }
 .aurora-panel, .aurora-kpi { backdrop-filter: blur(16px) saturate(123%); }
+.aurora-analytics :is(.aurora-kpi, .aurora-table) { font-variant-numeric: tabular-nums; }
 .aurora-kpi > strong { text-shadow: 0 0 17px var(--workspace-glow); }
 .aurora-analytics .aurora-filters > header { margin-bottom: 0; }
 .aurora-analytics .report-notes { margin-block: .2rem .7rem; padding-inline-start: 1.15rem; color: var(--muted); }
@@ -185,13 +190,15 @@
   .aurora-analytics { --muted: #405069; --ink: #14213a; --glass-edge: #c7d3e1; --glass-panel: white; --glass-track: #eaf0f9; --aurora-main: #223c68; display: block; }
   .aurora-analytics .report-print { display: block; color: var(--ink); page: cargo-report; }
   .report-print h1 { font-size: 23pt; }
-  .report-print > p { margin-block: .4rem .8rem; color: var(--muted); }
+  .report-print > p { margin-block: .4rem; color: var(--muted); overflow-wrap: anywhere; }
+  .report-print > p:last-of-type { margin-block-end: .8rem; }
+  .report-quality-heading { margin-block: .75rem .4rem; font-size: 13pt; break-after: avoid; }
   .report-print .aurora-panel { margin-block: 0 .55rem; padding: .45rem .55rem; box-shadow: none; backdrop-filter: none; }
   .report-print .aurora-panel header { break-after: avoid; }
   .report-print .aurora-panel-icon { display: none; }
   .report-print .aurora-table-scroll { overflow: visible; }
   .report-print .aurora-table { font-size: 8pt; }
-  .report-print .aurora-table :is(th,td) { padding: .27rem .29rem; }
+  .report-print .aurora-table :is(th,td) { padding: .27rem .29rem; overflow-wrap: anywhere; }
   .report-print tr { break-inside: avoid; }
   .report-print thead { display: table-header-group; }
   .report-print .aurora-grid { display: block; }
@@ -212,6 +219,7 @@
 .report-comparison figcaption span::before { content: ""; display: inline-block; width: .65rem; height: .5rem; border-radius: 2px; background: var(--aurora-main); margin-inline-end: .35rem; }
 .report-comparison figcaption span + span::before { background: var(--aurora-second); }
 @media print {
-  .report-print .report-column-scroll { overflow: visible; print-color-adjust: exact; }
+  .report-print .report-column-scroll { flex-wrap: wrap; overflow: visible; print-color-adjust: exact; }
+  .report-print .report-period { break-inside: avoid; }
   .report-print .report-bars > span { animation: none; }
 }

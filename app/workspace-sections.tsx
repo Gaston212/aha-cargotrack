@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
+import { chequeWorkbook, previewCheques } from "./cheque-workbook";
 import { PageHeading } from "./shiptrack-ui";
 import { calendarDaysUntil } from "./inspection-plan";
 import { readShipmentDocument } from "./shipment-document-reader";
@@ -80,9 +81,15 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
   const [view, setView] = useState<ChequeRecord | null>(null);
   const [reading, setReading] = useState(false);
   const [message, setMessage] = useState("");
+  const [workbook, setWorkbook] = useState<ReturnType<typeof previewCheques>>();
+  const [excelBusy, setExcelBusy] = useState(false);
+  const [excelMessage, setExcelMessage] = useState("");
+  const scanRequest = useRef(0);
   const [extracted, setExtracted] = useState<Partial<ChequeDetails> | null>(null);
 
   function start(mode: "new" | "edit" | "replace", record?: ChequeRecord) {
+    scanRequest.current++;
+    setReading(false);
     setEditor({ mode, record });
     setDetails(mode === "edit" && record ? record : { ...newCheque, shippingLine: record?.shippingLine ?? "" });
     setMessage("");
@@ -90,11 +97,14 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
   }
 
   async function scan(file?: File) {
-    if (!file) return;
+    if (!file || reading) return;
+    const request = ++scanRequest.current;
+    setExtracted(null);
     setReading(true);
     setMessage("Reading cheque…");
     try {
-      const fields = await readShipmentDocument(file, "cheque", setMessage);
+      const fields = await readShipmentDocument(file, "cheque", (message) => { if (scanRequest.current === request) setMessage(message); });
+      if (scanRequest.current !== request) return;
       const values = {
         ...(fields.chequeNumber ? { number: fields.chequeNumber } : {}),
         ...(fields.chequeDate ? { date: fields.chequeDate } : {}),
@@ -103,8 +113,8 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
       setExtracted(Object.keys(values).length ? values : null);
       setMessage(Object.keys(values).length ? "Review the scanned values before applying them." : "No labelled cheque values were found.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not read the cheque.");
-    } finally { setReading(false); }
+      if (scanRequest.current === request) setMessage(error instanceof Error ? error.message : "Could not read the cheque.");
+    } finally { if (scanRequest.current === request) setReading(false); }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -135,6 +145,29 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
     }
   }
 
+  async function readCheques(file?: File) {
+    if (!file || !canEdit || excelBusy) return;
+    setExcelBusy(true); setWorkbook(undefined); setExcelMessage("");
+    try {
+      if (file.size > 10 * 1024 * 1024) throw new Error("Choose an Excel file of 10 MB or less.");
+      const { default: readExcel } = await import("read-excel-file/browser");
+      const sheets = await readExcel(file);
+      const data = sheets.find(({ sheet }) => sheet === "Cheques")?.data ?? sheets[0]?.data ?? [];
+      setWorkbook(previewCheques(data, sheets.find(({ sheet }) => sheet === "Replacement History")?.data ?? [], records.rows));
+    } catch (error) {
+      setExcelMessage(error instanceof Error ? error.message : "Could not read the cheques workbook.");
+    } finally { setExcelBusy(false); }
+  }
+
+  async function exportCheques() {
+    setExcelBusy(true); setExcelMessage("");
+    try {
+      const { default: writeExcel } = await import("write-excel-file/browser");
+      await writeExcel(chequeWorkbook(records.rows, chequeExpiry, (date) => chequeStatus(date, today))).toFile("AHA-CargoTrack-Cheques.xlsx");
+    } catch { setExcelMessage("Could not export the cheques workbook."); }
+    finally { setExcelBusy(false); }
+  }
+
   const results = records.rows.filter((record) => (status === "All statuses" || chequeStatus(record.date, today) === status)
     && [record.number, record.shippingLine, record.submittedBy].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
 
@@ -143,17 +176,38 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
       <label className="search"><Search size={17} aria-hidden="true" />
         <input aria-label="Search cheques" placeholder="Search cheque, line, submitted by…" value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
-      {canEdit && records.ready && <button type="button" className="detail-button save-eta intake-inline-button" onClick={() => start("new")}>
+      {canEdit && records.ready && <button type="button" className="detail-button save-eta intake-inline-button" disabled={!!workbook || records.busy} onClick={() => start("new")}>
         <Plus size={17} aria-hidden="true" /> New Cheque
       </button>}
     </>} />
     {records.error && <div role="alert" className="arrival-error">{records.error} <button type="button" className="detail-button" onClick={() => void records.load()}>Retry</button></div>}
+    {records.ready && <div className="intake-actions">
+      <button type="button" className="detail-button" disabled={excelBusy || records.busy} onClick={() => void exportCheques()}>Export Excel</button>
+      {canEdit && <label className="detail-button intake-file">Upload Excel<input type="file" accept=".xlsx" disabled={excelBusy || records.busy || !!workbook}
+        onChange={(event) => { void readCheques(event.target.files?.[0]); event.target.value = ""; }} /></label>}
+    </div>}
+    {excelMessage && <p role="status">{excelMessage}</p>}
+    {workbook && <section className="intake-review" aria-label="Cheque import preview">
+      <p>{workbook.batch.length} cheques ready · {workbook.errors.length} issues</p>
+      {workbook.errors.length > 0 && <ul>{workbook.errors.map((error) => <li key={error}>{error}</li>)}</ul>}
+      <p>Matching cheque numbers and shipping lines are updated. Other records are retained.</p>
+      <div className="intake-actions">
+        <button type="button" className="detail-button" disabled={records.busy} onClick={() => setWorkbook(undefined)}>Cancel import</button>
+        <button type="button" className="detail-button save-eta" disabled={records.busy || !workbook.batch.length} onClick={async () => {
+          const batchIds = new Set(workbook.batch.map(({ id }) => id));
+          if (await records.save([...records.rows.filter(({ id }) => !batchIds.has(id)), ...workbook.batch])) {
+            setExcelMessage(`Saved ${workbook.batch.length} cheques.`);
+            setWorkbook(undefined);
+          }
+        }}>Import Cheques</button>
+      </div>
+    </section>}
     <div className="cheque-summary status-tabs">
       {["All statuses", "Active", "Expiry Soon", "Expired"].map((option) => <button key={option} type="button" aria-pressed={status === option} onClick={() => setStatus(option)}>
         {option === "All statuses" ? "All" : option} <strong>{option === "All statuses" ? records.rows.length : records.rows.filter((item) => chequeStatus(item.date, today) === option).length}</strong>
       </button>)}
     </div>
-    {editor && <SectionModal title={editor.mode === "new" ? "New Cheque" : editor.mode === "replace" ? "Replace Cheque" : "Edit Cheque"} onClose={() => setEditor(null)}>
+    {editor && <SectionModal title={editor.mode === "new" ? "New Cheque" : editor.mode === "replace" ? "Replace Cheque" : "Edit Cheque"} onClose={() => { scanRequest.current++; setReading(false); setEditor(null); }}>
       <form className="arrival-form" onSubmit={save}>
       <div className="intake-grid">
         <label>Shipping line<input value={details.shippingLine} required onChange={(event) => setDetails({ ...details, shippingLine: event.target.value })} /></label>
@@ -164,18 +218,21 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
         <label className="intake-check"><input type="checkbox" checked={details.recorded} onChange={(event) => setDetails({ ...details, recorded: event.target.checked })} /> Recorded</label>
       </div>
       <label>Notes<textarea rows={2} value={details.notes} onChange={(event) => setDetails({ ...details, notes: event.target.value })} /></label>
-      <label>Scan cheque<input type="file" accept="image/*,.pdf" disabled={reading} onChange={(event) => { void scan(event.target.files?.[0]); event.target.value = ""; }} /></label>
+      <label>Upload cheque PDF or image<input type="file" accept="image/*,.pdf" disabled={reading} onChange={(event) => { void scan(event.target.files?.[0]); event.target.value = ""; }} /></label>
+      <label className="intake-file detail-button">Scan with camera<input type="file" accept="image/*" capture="environment" disabled={reading}
+        onChange={(event) => { void scan(event.target.files?.[0]); event.target.value = ""; }} /></label>
       {message && <p role="status">{message}</p>}
       {extracted && <div className="intake-review">
         <p>{[extracted.number, extracted.date, extracted.amount != null && qar.format(extracted.amount)].filter(Boolean).join(" · ")}</p>
         <button type="button" className="detail-button" onClick={() => {
           setDetails({ ...details, ...extracted }); setExtracted(null); setMessage("Scan values applied. Check them before saving.");
         }}>Apply scan values</button>
+        <button type="button" className="detail-button" onClick={() => { setExtracted(null); setMessage(""); }}>Discard scan values</button>
       </div>}
       {details.date && <p>Expiry · {formatShipmentDate(chequeExpiry(details.date))}</p>}
       <div className="intake-actions">
         <button type="button" className="detail-button" onClick={() => setEditor(null)}>Cancel</button>
-        <button type="submit" className="detail-button save-eta" disabled={records.busy || reading}>Save Cheque</button>
+        <button type="submit" className="detail-button save-eta" disabled={records.busy || reading || !!extracted}>Save Cheque</button>
       </div>
       </form>
     </SectionModal>}
@@ -186,8 +243,8 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
         <span className={`status ${chequeStatus(record.date, today) === "Expired" ? "documents-urgent" : chequeStatus(record.date, today) === "Expiry Soon" ? "clearance-pending" : "delivered"}`}>{chequeStatus(record.date, today)}</span>
         <div className="intake-actions">
           <button type="button" className="detail-button" onClick={() => setView(record)}>View details</button>
-          {canEdit && <><button type="button" className="detail-button" onClick={() => start("edit", record)}><Pencil size={16} aria-hidden="true" /> Edit</button>
-            <button type="button" className="detail-button" onClick={() => start("replace", record)}><RotateCcw size={16} aria-hidden="true" /> Replace</button></>}
+          {canEdit && <><button type="button" className="detail-button" disabled={!!workbook || records.busy} onClick={() => start("edit", record)}><Pencil size={16} aria-hidden="true" /> Edit</button>
+            <button type="button" className="detail-button" disabled={!!workbook || records.busy} onClick={() => start("replace", record)}><RotateCcw size={16} aria-hidden="true" /> Replace</button></>}
         </div>
       </section>)}
     </div>
@@ -198,7 +255,7 @@ export function ChequeTracking({ source, canEdit, today }: { source?: WorkspaceR
       <h3>Replacement history</h3>
       {view.history.length ? <ul>{view.history.map((previous, index) => <li key={index}>{previous.number} · {formatShipmentDate(previous.date)}
         {previous.amount != null && ` · ${qar.format(previous.amount)}`}</li>)}</ul> : <p>No replacements recorded.</p>}
-      {canEdit && <button type="button" className="detail-button" disabled={records.busy} onClick={async () => {
+      {canEdit && <button type="button" className="detail-button" disabled={!!workbook || records.busy} onClick={async () => {
         if (window.confirm(`Delete cheque ${view.number} and its replacement history?`)
           && await records.save(records.rows.filter((row) => row.id !== view.id))) setView(null);
       }}>Delete cheque</button>}

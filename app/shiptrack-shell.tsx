@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, ChartNoAxesCombined, ChevronLeft, ChevronRight, Compass, CreditCard, LayoutDashboard, Menu, Package, Search, Settings2, X } from "lucide-react";
+import { Bell, CarFront, ChartNoAxesCombined, ChevronLeft, ChevronRight, Compass, CreditCard, LayoutDashboard, Menu, Package, Search, Settings2, X } from "lucide-react";
 import { ShipTrackBrand } from "./shiptrack-ui";
 
 const pages = [
   ["dashboard", "Dashboard", LayoutDashboard],
   ["shipments", "Shipments", Package],
+  ["vehicles", "Received Vehicles", CarFront],
   ["tracking", "Tracking Portals", Compass],
   ["cheques", "Cheque Tracking", CreditCard],
   ["analytics", "Analytics", ChartNoAxesCombined],

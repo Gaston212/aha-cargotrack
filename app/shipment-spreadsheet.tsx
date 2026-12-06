@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { clearanceStates, isDischarged, shipmentModes, shipmentStates, shipmentImportMissing, shipmentIntermediatePorts, type Shipment, type ShipmentSnapshot } from "./shipments";
+import { isMasterRegister, masterWorkbook, readMasterRegister } from "./master-register";
+import { clearanceStates, isDischarged, shipmentModes, shipmentStates, shipmentImportMissing, type Shipment, type ShipmentSnapshot } from "./shipments";
 
 const columns = [
   "Shipment ID", "Status", "Clearance", "Brand", "Model", "Product Type", "Quantity", "Shipment Mode", "Units Count",
@@ -168,13 +169,6 @@ export function shipmentSpreadsheetRows(rows: unknown[][], existing: Shipment[],
   return { shipments, rejected, incomplete };
 }
 
-function excelContainerSize(shipment: Shipment) {
-  if ((shipment.shipmentMode ?? "Container") !== "Container") return "";
-  const { twenty = 0, forty = 0 } = shipment.containerCounts ?? {};
-  if (twenty && forty) return `20 ft: ${twenty} / 40 ft: ${forty}`;
-  return twenty ? "20 ft" : "40 ft";
-}
-
 export async function downloadShipmentTemplate() {
   const template = document.createElement("a");
   template.href = "/templates/AHA-CargoTrack-Import-Template.xlsx";
@@ -182,14 +176,16 @@ export async function downloadShipmentTemplate() {
   template.click();
 }
 
-export function ShipmentSpreadsheet({ filtered, all, canEdit, onImport }: {
-  filtered: Shipment[]; all: Shipment[]; canEdit: boolean;
+export function ShipmentSpreadsheet({ all, canEdit, onImport }: {
+  all: Shipment[]; canEdit: boolean;
   onImport: (snapshots: ShipmentSnapshot[]) => Promise<boolean>;
 }) {
   const [rows, setRows] = useState<WorkbookCell[][] | null>(null);
+  const [extra, setExtra] = useState<WorkbookCell[][]>([]);
   const [acceptMissing, setAcceptMissing] = useState(false);
-  const normalPreview = rows && shipmentSpreadsheetRows(rows, all);
-  const preview = rows && acceptMissing ? shipmentSpreadsheetRows(rows, all, true) : normalPreview;
+  const master = !!rows && isMasterRegister(rows);
+  const normalPreview = rows && (master ? readMasterRegister(rows, extra, all) : shipmentSpreadsheetRows(rows, all));
+  const preview = rows && !master && acceptMissing ? shipmentSpreadsheetRows(rows, all, true) : normalPreview;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -201,7 +197,10 @@ export function ShipmentSpreadsheet({ filtered, all, canEdit, onImport }: {
       const { default: readExcel } = await import("read-excel-file/browser");
       const sheets = await readExcel(file);
       const next = sheets[0]?.data ?? [];
-      shipmentSpreadsheetRows(next, all);
+      const additional = sheets.find(({ sheet }) => sheet === "Additional Invoices")?.data ?? [];
+      if (isMasterRegister(next)) readMasterRegister(next, additional, all);
+      else shipmentSpreadsheetRows(next, all);
+      setExtra(additional);
       setRows(next);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not read the Excel file.");
@@ -227,27 +226,14 @@ export function ShipmentSpreadsheet({ filtered, all, canEdit, onImport }: {
     setMessage(""); setBusy(true);
     try {
       const { default: writeExcel } = await import("write-excel-file/browser");
-      await writeExcel([columns, ...filtered.map((shipment) => [
-        shipment.reference, shipmentStates[shipment.state], shipment.clearance ? clearanceStates[shipment.clearance] : "",
-        shipment.brand ?? "", shipment.model ?? "", shipment.cargo, shipment.cargoQuantity ?? null,
-        shipment.shipmentMode ?? "Container", shipment.freightUnits ?? null, shipment.shippingLine ?? "", shipment.carrier,
-        shipment.eta, shipment.dischargedOn ?? "", shipment.origin, shipment.destination,
-        shipment.billOfLading ?? "", shipment.bookingReference ?? "", shipment.vesselImo ?? "",
-        shipment.invoiceItems?.map((item) => item.number).join("\n") ?? "", shipment.invoiceAmountUsd ?? null,
-        shipment.originalDocumentsReceived ? "Yes" : "No", shipment.canReceived ? "Yes" : "No", shipment.notes ?? "",
-        shipment.invoiceItems?.map((item) => item.amountUsd ?? "").join("\n") ?? "",
-        shipmentIntermediatePorts(shipment).map(({ port }) => port).join("\n"),
-        shipmentIntermediatePorts(shipment).map(({ eta }) => eta).join("\n"),
-        excelContainerSize(shipment),
-        shipment.containerNumbers?.join("\n") ?? "", shipment.vinNumbers?.join("\n") ?? "",
-      ])]).toFile("AHA-CargoTrack-Shipments.xlsx");
+      await writeExcel(masterWorkbook(all)).toFile("AHA-CargoTrack-Shipments.xlsx");
     } catch { setMessage("Could not export the workbook."); }
     finally { setBusy(false); }
   }
 
   return <div className="shipment-excel">
     <div className="intake-actions">
-      <button className="detail-button" type="button" disabled={busy} onClick={() => void download()}>Export Excel</button>
+      <button className="detail-button" type="button" disabled={busy} onClick={() => void download()}>Export all shipments</button>
       <button type="button" className="detail-button" onClick={downloadShipmentTemplate}>Download Excel template</button>
       {canEdit && <label className="intake-file detail-button">Preview Excel import<input type="file" accept=".xlsx" disabled={busy}
         onChange={(event) => { void read(event.target.files?.[0]); event.target.value = ""; }} /></label>}
@@ -263,7 +249,7 @@ export function ShipmentSpreadsheet({ filtered, all, canEdit, onImport }: {
       {!!preview.rejected.length && <details open><summary>Other skipped rows</summary><ul>{preview.rejected.map((entry) => <li key={entry}>{entry}</li>)}</ul></details>}
       <div className="intake-actions">
         <button type="button" className="detail-button" onClick={() => setRows(null)} disabled={busy}>Cancel</button>
-        <button type="button" className="detail-button" onClick={() => void downloadPrepared()} disabled={busy}>Download prepared workbook</button>
+        {!master && <button type="button" className="detail-button" onClick={() => void downloadPrepared()} disabled={busy}>Download prepared workbook</button>}
         <button type="button" className="detail-button save-eta" disabled={busy || !preview.shipments.length} onClick={async () => {
           setBusy(true);
           try {
