@@ -2,15 +2,15 @@ import { currencies, incoterms, type ShipmentFinance } from "./shipment-finance"
 
 export const defaultFinance: ShipmentFinance = { currency: "USD", exchangeRate: 3.64, incoterm: "", freight: null, invoices: [] };
 
-export function ShipmentFinanceFields({ value, onChange }: {
+export function ShipmentFinanceFields({ value, onChange, section }: {
+  section: "invoice" | "costs";
   value: ShipmentFinance; onChange: (value: ShipmentFinance) => void;
 }) {
   function amount(key: "freight" | "qTerminalsOverride" | "doCharges" | "cciaCharges" | "additionalCharges" | "actualExpenses", label: string) {
     return <label>{label}<input type="number" min="0" step=".01" value={value[key] ?? ""}
       onChange={(event) => onChange({ ...value, [key]: event.target.value === "" ? null : Number(event.target.value) })} /></label>;
   }
-  return <>
-    <div className="intake-grid">
+  if (section === "invoice") return <div className="intake-grid">
       <label>Currency<select value={value.currency} onChange={(event) => {
         const currency = event.target.value;
         onChange({ ...value, currency, exchangeRate: currency === "USD" ? 3.64 : currency === "QAR" ? 1 : null });
@@ -22,13 +22,12 @@ export function ShipmentFinanceFields({ value, onChange }: {
         <option value="">Select Incoterm</option>{incoterms.map((term) => <option key={term}>{term}</option>)}
       </select></label>
       {value.incoterm === "FOB" && amount("freight", "Freight Amount")}
-    </div>
-    <div className="intake-grid">
+    </div>;
+  return <div className="intake-grid">
       {amount("doCharges", "DO Charges (QAR)")}
       {amount("cciaCharges", "QT CCIA Charges (QAR)")}
       {amount("additionalCharges", "Additional Charges (QAR)")}
       {amount("actualExpenses", "Actual Local Expenses (QAR)")}
       {Object.hasOwn(value, "qTerminalsOverride") && amount("qTerminalsOverride", "QTerminals Charges (QAR)")}
-    </div>
-  </>;
+  </div>;
 }

@@ -8,6 +8,7 @@ import "@fontsource/ibm-plex-sans-arabic/arabic-600.css";
 import "@fontsource/ibm-plex-sans-arabic/arabic-700.css";
 import "./globals.css";
 import "./workspace-glass.css";
+import "./shipment-workspace.css";
 import "./analytics.css";
 
 export const metadata: Metadata = {

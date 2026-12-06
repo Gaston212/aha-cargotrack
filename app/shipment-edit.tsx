@@ -210,19 +210,42 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
   }
 
   return (
-    <form className="arrival-form" onSubmit={save}>
+    <form className="arrival-form shipment-editor" onSubmit={save}>
       {Object.entries(choices).map(([key, values]) => <datalist key={key} id={`edit-${key}`}>
         {values.map((value) => <option key={value} value={value} />)}
       </datalist>)}
-      <fieldset className="intake-section intake-status-section">
-        <legend>Dates and Status</legend>
+      <fieldset className="intake-section" data-section="shipment">
+        <legend>Shipment Details</legend>
+        <div className="intake-grid">
+          <label>Brand<input list="edit-brand" name="brand" value={brand} onChange={(event) => {
+            const value = event.target.value;
+            setBrand(value);
+            setScannedFields((current) => ({ ...current, origin: supplierCountry(value, shipments) }));
+          }} /></label>
+          {cargo === "Vehicles" && <label>Model 1 quantity<input type="number" min="1" step="1" value={primaryQuantity} onChange={(event) => setPrimaryQuantity(event.target.value)} /></label>}
+          {cargo === "Vehicles" && <label>Model 1<input list="edit-model" value={model} onChange={(event) => setModel(event.target.value)} /></label>}
+          <label>Product Type
+            <select value={cargo} onChange={(event) => setEstimateField("cargo", event.target.value)}>
+              <option>Vehicles</option>
+              <option>Spare Parts</option>
+            </select>
+          </label>
+          <label>{cargo === "Vehicles" ? "QTY (total vehicles)" : "Package count (PKG)"}
+            <input type="number" min="1" step="1" value={cargoQuantity}
+              onChange={(event) => setEstimateField("cargoQuantity", event.target.value)} />
+          </label>
+          {cargo === "Vehicles" && <div className="full-field"><AdditionalVehicleModels list="edit-model" entries={models} onChange={setModels} /></div>}
+        </div>
+      </fieldset>
+      <fieldset className="intake-section intake-status-section" data-section="arrival">
+        <legend>Arrival &amp; Status</legend>
         <div className="intake-grid">
           <ShipmentArrivalFields shipment={shipment} />
           <label>Shipment status
             <select value={state} onChange={(event) => {
               const next = event.target.value as Shipment["state"];
               setState(next);
-                if (!isDischarged(next)) {
+              if (!isDischarged(next)) {
                 setDischargedOn("");
                 setClearance("pending");
               }
@@ -230,7 +253,7 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
               {Object.entries(shipmentStates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <label>ATA
+          <div className="shipment-date-with-action"><label>ATA
             <input type="date" value={dischargedOn} required={isDischarged(state) && (!isDischarged(shipment.state) || Boolean(shipment.dischargedOn))} onChange={(event) => {
               const next = event.target.value;
               setDischargedOn(next);
@@ -241,7 +264,7 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
           <button type="button" className="detail-button" onClick={(event) => {
             const eta = String(new FormData(event.currentTarget.form!).get("eta") ?? "");
             if (eta) { setDischargedOn(eta); if (!isDischarged(state)) setState("port"); }
-          }}>Use ETA</button>
+          }}>Use ETA</button></div>
           {showClearance && (
             <label>Clearance status
               <select value={isDelivered(state) ? "cleared" : clearance} disabled={isDelivered(state)}
@@ -261,32 +284,22 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
           </label>}
         </div>
       </fieldset>
-      <fieldset className="intake-section">
-        <legend>Cargo Information</legend>
-        <div className="intake-grid">
-          <label>Brand<input list="edit-brand" name="brand" value={brand} onChange={(event) => {
-            const value = event.target.value;
-            setBrand(value);
-            setScannedFields((current) => ({ ...current, origin: supplierCountry(value, shipments) }));
-          }} /></label>
-          {cargo === "Vehicles" && <label>Model 1 quantity<input type="number" min="1" step="1" value={primaryQuantity} onChange={(event) => setPrimaryQuantity(event.target.value)} /></label>}
-          {cargo === "Vehicles" && <label>Model 1<input list="edit-model" value={model} onChange={(event) => setModel(event.target.value)} /></label>}
-          <label>Product Type
-            <select value={cargo} onChange={(event) => setEstimateField("cargo", event.target.value)}>
-              <option>Vehicles</option>
-              <option>Spare Parts</option>
-            </select>
-          </label>
+      <fieldset className="intake-section" data-section="shipping">
+        <legend>Shipping</legend>
+        {scanSection("billOfLading", "B/L")}
+        <div className="intake-grid shipment-shipping-grid">
+          <label>BL Number<input {...scannedInput("billOfLading")} /></label>
+          <label>Booking Ref<input {...scannedInput("bookingReference")} /></label>
+          <label>Freight Forwarder<input list="edit-carrier" {...scannedInput("carrier")} /></label>
+          <label>Shipping line<input list="edit-shippingLine" {...scannedInput("shippingLine")} /></label>
+          <label>POL (Supplier Country)<input {...scannedInput("origin")} /></label>
+          <label>Final destination in Qatar<input name="destination" defaultValue={shipment.destination || "Hamad Port"} required /></label>
+          <label>Vessel IMO<input {...scannedInput("vesselImo")} inputMode="numeric" maxLength={7} /></label>
           <label>Shipment mode
             <select value={shipmentMode} onChange={(event) => setEstimateField("shipmentMode", event.target.value as typeof shipmentMode)}>
               {shipmentModes.map((mode) => <option key={mode}>{mode}</option>)}
             </select>
           </label>
-          <label>{cargo === "Vehicles" ? "QTY (total vehicles)" : "Package count (PKG)"}
-            <input type="number" min="1" step="1" value={cargoQuantity}
-              onChange={(event) => setEstimateField("cargoQuantity", event.target.value)} />
-          </label>
-          {cargo === "Vehicles" && <div className="full-field"><AdditionalVehicleModels list="edit-model" entries={models} onChange={setModels} /></div>}
           {shipmentMode === "Container" && <label>Container Size<select value={containerSize}
             onChange={(event) => setContainerSize(event.target.value as "20" | "40" | "" | "mixed")}>
             <option value="">Select size</option><option value="20">20 FT</option><option value="40">40 FT</option>
@@ -300,47 +313,16 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
                 setEstimateField("freightUnits", event.target.value);
               }} />
           </label>}
+        </div>
           {shipmentMode === "Container" && <details className="shipment-disclosure full-field">
             <summary className="detail-button">Container numbers</summary>
             <label>One container number per line<textarea rows={3} {...scannedInput("containerNumbers")} /></label>
           </details>}
-        </div>
-      </fieldset>
-      {cargo === "Vehicles" && <fieldset className="intake-section">
-        <legend>Vehicle identification</legend>
-        {scanSection("vinList", "VIN list")}
-        <details className="shipment-disclosure">
-          <summary className="detail-button">VIN list</summary>
-          <label>One VIN per line<textarea rows={3} {...scannedInput("vinNumbers")} /></label>
-        </details>
-      </fieldset>}
-      <fieldset className="intake-section">
-        <legend>Bill of Lading</legend>
-        <div className="intake-grid">
-          <label>BL Number<input {...scannedInput("billOfLading")} /></label>
-          <label>Booking Ref<input {...scannedInput("bookingReference")} /></label>
-        </div>
-        {scanSection("billOfLading", "B/L")}
-      </fieldset>
-      <fieldset className="intake-section">
-        <legend>Vessel &amp; Logistics</legend>
-        <div className="intake-grid">
-          <label>POL (Supplier Country)<input {...scannedInput("origin")} /></label>
-          <label>Final destination in Qatar<input name="destination" defaultValue={shipment.destination || "Hamad Port"} required /></label>
-          <label>Vessel IMO<input {...scannedInput("vesselImo")} inputMode="numeric" maxLength={7} /></label>
-        </div>
-      </fieldset>
-      <fieldset className="intake-section">
-        <legend>Shipping Line &amp; Freight Forwarder</legend>
-        <div className="intake-grid">
-          <label>Freight Forwarder<input list="edit-carrier" {...scannedInput("carrier")} /></label>
-          <label>Shipping line<input list="edit-shippingLine" {...scannedInput("shippingLine")} /></label>
-        </div>
       </fieldset>
       <ShipmentDocumentFields shipment={shipment} canReceived={canReceived} autoCanReceived={autoCanReceived}
         onCanChange={setCanReceived} />
-      <fieldset className="intake-section">
-        <legend>Invoicing &amp; Costs</legend>
+      <fieldset className="intake-section" data-section="invoicing">
+        <legend>Invoicing</legend>
         {scanSection("invoice", "invoice")}
         {invoiceItems.map((item, index) => <div className="intake-invoice" key={index}>
           <label>Invoice number<input list="edit-invoiceNumber" value={item.number} onChange={(event) => {
@@ -355,12 +337,27 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
         <button type="button" className="detail-button" onClick={() => setInvoiceItems([
           ...invoiceItems, { number: "", amount: "" },
         ])}>Add invoice</button>
-        <ShipmentFinanceFields value={financeFields} onChange={setFinance} />
+        <ShipmentFinanceFields section="invoice" value={financeFields} onChange={setFinance} />
+      </fieldset>
+      <fieldset className="intake-section" data-section="costs">
+        <legend>Costs</legend>
+        <ShipmentFinanceFields section="costs" value={financeFields} onChange={setFinance} />
         <EstimatedFundSummary inputs={estimate} />
       </fieldset>
-      <label>Notes<textarea rows={3} name="notes" defaultValue={shipment.notes} /></label>
+      {cargo === "Vehicles" && <fieldset className="intake-section" data-section="vin">
+        <legend>VIN List</legend>
+        {scanSection("vinList", "VIN list")}
+        <details className="shipment-disclosure">
+          <summary className="detail-button">VIN list</summary>
+          <label>One VIN per line<textarea rows={3} {...scannedInput("vinNumbers")} /></label>
+        </details>
+      </fieldset>}
+      <fieldset className="intake-section" data-section="notes">
+        <legend>Notes</legend>
+        <label>Shipment notes<textarea rows={3} name="notes" defaultValue={shipment.notes} /></label>
+      </fieldset>
       {error && <p className="arrival-error" role="alert">{error}</p>}
-      <div className="arrival-actions">
+      <div className="arrival-actions intake-footer">
         <button className="detail-button" type="button" onClick={onCancel}>Cancel</button>
         <button className="detail-button save-eta" type="submit" disabled={scanBusy || !!scanSuggestions.length}>Save Changes</button>
       </div>

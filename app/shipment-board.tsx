@@ -55,7 +55,7 @@ type DatabaseWorkspace = WorkspaceRecords & {
 };
 
 export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
-  const [page, setPage] = useState<WorkspacePage>("shipments");
+  const [page, setPage] = useState<WorkspacePage>("dashboard");
   const [collapsed, setCollapsed] = useState(false);
   const [theme, setTheme] = useState<Theme>("dark");
   const [trackingMessage, setTrackingMessage] = useState("");
@@ -423,7 +423,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                   try { localStorage.setItem("aha-cargotrack-appearance", next); } catch { /* Session preference. */ }
                 }} />}
       </ShipTrackShell>
-      <dialog ref={dialogRef} className={`shiptrack-modal${["create", "edit", "details"].includes(dialogPage) ? " shiptrack-wide-modal" : ""}`}
+      <dialog ref={dialogRef} className={`shiptrack-modal${["create", "edit", "details"].includes(dialogPage) ? " shipment-workspace-modal" : ""}`}
         aria-labelledby="detail-title"
         onPointerDown={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
@@ -493,7 +493,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
               </p>}
               <div className="detail-grid">
                 <section className="shipment-detail-section">
-                  <h3>Cargo Information</h3>
+                  <h3>Shipment Details</h3>
                   <dl>
                 <div><dt>Cargo</dt><dd>{selectedShipment.cargo}</dd></div>
                 {selectedShipment.brand && <div><dt>Brand</dt><dd>{selectedShipment.brand}</dd></div>}
@@ -503,6 +503,11 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                 {selectedShipment.cargoQuantity != null && (
                   <div><dt>{selectedShipment.cargo === "Spare Parts" ? "Package count (PKG)" : "Vehicle quantity"}</dt><dd>{selectedShipment.cargoQuantity}</dd></div>
                 )}
+                  </dl>
+                </section>
+                <section className="shipment-detail-section">
+                  <h3>Shipping</h3>
+                  <dl>
                 <div><dt>Shipment mode</dt><dd>{selectedShipment.shipmentMode ?? "Container"}</dd></div>
                 {(selectedShipment.shipmentMode ?? "Container") === "Container" && shipmentContainerCount(selectedShipment) > 0 && (
                   <div><dt>Container count</dt><dd>{shipmentContainerCount(selectedShipment)}</dd></div>
@@ -513,16 +518,6 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                 {selectedShipment.containerCounts && (
                   <div><dt>Container sizes</dt><dd>{selectedShipment.containerCounts.twenty} × 20 ft · {selectedShipment.containerCounts.forty} × 40 ft</dd></div>
                 )}
-                  </dl>
-                  {([["Container numbers", selectedShipment.containerNumbers], ["VIN list", selectedShipment.vinNumbers]] as const).map(([label, list]) =>
-                    !!list?.length && <details className="shipment-disclosure" key={label}>
-                      <summary className="detail-button">{label} ({list.length})</summary>
-                      <ul className="shipment-id-list">{list.map((value) => <li key={value}>{value}</li>)}</ul>
-                    </details>)}
-                </section>
-                <section className="shipment-detail-section">
-                  <h3>Vessel &amp; Logistics</h3>
-                  <dl>
                 <div><dt>Route</dt><dd>{shipmentRoute(selectedShipment)}</dd></div>
                 {!isDischarged(selectedShipment.state) && !selectedShipment.arrivedOn && shipmentIntermediatePorts(selectedShipment).map(({ port, eta }, index) => <div key={index}>
                   <dt>{port}</dt><dd>{eta ? formatShipmentDate(eta) : "Port ETA pending"}</dd>
@@ -534,18 +529,21 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                 {selectedShipment.bookingReference && <div><dt>Booking reference</dt><dd><bdi>{selectedShipment.bookingReference}</bdi></dd></div>}
                 {selectedShipment.landViaOman && <div><dt>Qatar route</dt><dd>Land via Oman</dd></div>}
                   </dl>
+                  {!!selectedShipment.containerNumbers?.length && <details className="shipment-disclosure">
+                    <summary className="detail-button">Container numbers ({selectedShipment.containerNumbers.length})</summary>
+                    <ul className="shipment-id-list">{selectedShipment.containerNumbers.map((number) => <li key={number}>{number}</li>)}</ul>
+                  </details>}
                 </section>
                 <section className="shipment-detail-section">
-                  <h3>Dates and Status</h3>
+                  <h3>Arrival &amp; Status</h3>
                   <dl>
-                {selectedClearance && <>
-                  <div><dt>Discharged</dt><dd>{formatShipmentDate(selectedShipment.dischargedOn!)}</dd></div>
-                  <div><dt>Clearance</dt><dd>{clearanceStates[selectedClearance]}</dd></div>
-                </>}
+                <div><dt>Qatar ETA</dt><dd>{selectedShipment.eta ? formatShipmentDate(selectedShipment.eta) : "Pending"}</dd></div>
+                <div><dt>ATA</dt><dd>{selectedShipment.arrivedOn || selectedShipment.dischargedOn ? formatShipmentDate(selectedShipment.arrivedOn || selectedShipment.dischargedOn || "") : "Pending"}</dd></div>
+                {selectedClearance && <div><dt>Clearance</dt><dd>{clearanceStates[selectedClearance]}</dd></div>}
                   </dl>
                 </section>
                 <section className="shipment-detail-section">
-                  <h3>Financial Documentation</h3>
+                  <h3>Invoicing</h3>
                   <dl>
                 {shipmentFinance(selectedShipment).invoices.map((invoice, index) => <div key={index}>
                   <dt>{invoice.number || `Invoice ${index + 1}`}</dt><dd>{invoice.amount == null ? "—" : `${invoice.amount.toLocaleString("en-QA")} ${shipmentFinance(selectedShipment).currency}`}</dd>
@@ -555,10 +553,21 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                 {calculateRegisterFinance(selectedShipment).invoiceTotal != null && (
                   <div><dt>Invoice total</dt><dd>{calculateRegisterFinance(selectedShipment).invoiceTotal?.toLocaleString("en-QA")} {shipmentFinance(selectedShipment).currency}</dd></div>
                 )}
-                {selectedShipment.finance?.actualExpenses != null && <div><dt>Actual Local Expenses</dt><dd>{selectedShipment.finance.actualExpenses.toLocaleString("en-QA")} QAR</dd></div>}
                   </dl>
                 </section>
-                {selectedShipment.notes && <section className="shipment-detail-section details-wide">
+                <section className="shipment-detail-section details-wide">
+                  <h3>Costs</h3>
+                  {selectedShipment.finance?.actualExpenses != null && <dl><div><dt>Actual Local Expenses</dt><dd>{selectedShipment.finance.actualExpenses.toLocaleString("en-QA")} QAR</dd></div></dl>}
+                  <EstimatedFundSummary inputs={selectedShipment} />
+                </section>
+                {selectedShipment.cargo === "Vehicles" && <section className="shipment-detail-section">
+                  <h3>VIN List</h3>
+                  {selectedShipment.vinNumbers?.length ? <details className="shipment-disclosure">
+                    <summary className="detail-button">Show VINs ({selectedShipment.vinNumbers.length})</summary>
+                    <ul className="shipment-id-list">{selectedShipment.vinNumbers.map((vin) => <li key={vin}>{vin}</li>)}</ul>
+                  </details> : <p>No VINs recorded.</p>}
+                </section>}
+                {selectedShipment.notes && <section className="shipment-detail-section">
                   <h3>Notes</h3><p className="shipment-notes">{selectedShipment.notes}</p>
                 </section>}
               </div>
@@ -579,7 +588,6 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                   target="_blank" rel="noopener noreferrer" className="detail-button">Track Vessel</a>}
               </div>}
               {trackingMessage && <p role="status">{trackingMessage}</p>}
-              <EstimatedFundSummary inputs={selectedShipment} />
             </>
           )}
           </fieldset>

@@ -290,10 +290,10 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
     </>;
   }
 
-  return <form className="arrival-form intake-form" onSubmit={save}>
-    {scanControls("auto", "shipment document")}
-    <fieldset className="intake-section">
-      <legend>Cargo Information</legend>
+  return <form className="arrival-form intake-form shipment-editor" onSubmit={save}>
+    <div className="shipment-scan-strip">{scanControls("auto", "shipment document")}</div>
+    <fieldset className="intake-section" data-section="shipment">
+      <legend>Shipment Details</legend>
       <div className="intake-grid">
         {managedInput("brand", "Brand")}
         <label>Product Type<select value={fields.cargo} onChange={(event) => setField("cargo", event.target.value)}>
@@ -303,45 +303,18 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
         {fields.cargo === "Vehicles" && <label>Model 1 quantity<input type="number" min="1" step="1"
           value={primaryQuantity} onChange={(event) => setPrimaryQuantity(event.target.value)} /></label>}
         {input("cargoQuantity", fields.cargo === "Spare Parts" ? "Package count (PKG)" : "QTY (total vehicles)", { type: "number", min: "1" })}
-        <label>Shipment mode<select value={fields.shipmentMode} onChange={(event) => setField("shipmentMode", event.target.value)}>
-          {shipmentModes.map((mode) => <option key={mode}>{mode}</option>)}
-        </select></label>
-        {fields.shipmentMode === "Container" && input("freightUnits", "Container count", { type: "number", min: "1" })}
-        {fields.shipmentMode === "Container" && <label>Container Size<select value={containerSize} onChange={(event) => setContainerSize(event.target.value)}>
-          <option value="">Select size</option><option value="20">20 FT</option><option value="40">40 FT</option>
-        </select></label>}
       </div>
       {fields.cargo === "Vehicles" && <AdditionalVehicleModels list="intake-model" entries={models} onChange={(entries) => update({ ...form, models: entries })} />}
-      {fields.shipmentMode === "Container" && <details className="shipment-disclosure">
-        <summary className="detail-button">Container numbers</summary>
-        <label>One container number per line<textarea rows={3} value={fields.containerNumbers} onChange={(event) => setField("containerNumbers", event.target.value)} /></label>
-      </details>}
     </fieldset>
 
-    {fields.cargo !== "Spare Parts" && <fieldset className="intake-section">
-      <legend>Vehicle identification</legend>
-      {scanControls("vinList", "VIN list")}
-      <details className="shipment-disclosure">
-        <summary className="detail-button">VIN list</summary>
-        <label>One VIN per line<textarea rows={3} value={fields.vinNumbers} onChange={(event) => setField("vinNumbers", event.target.value)} /></label>
-      </details>
-    </fieldset>}
 
-    <fieldset className="intake-section">
-      <legend>Bill of Lading</legend>
-      <div className="intake-grid">
-        {input("billOfLading", "BL Number", { placeholder: "e.g. OOLU1234567" })}
-        {input("bookingReference", "Booking Ref", { placeholder: "e.g. BK123456" })}
-      </div>
-      {scanControls("billOfLading", "B/L")}
-    </fieldset>
-    <fieldset className="intake-section intake-status-section">
-      <legend>Dates and Status</legend>
+    <fieldset className="intake-section intake-status-section" data-section="arrival">
+      <legend>Arrival &amp; Status</legend>
       <div className="intake-grid">
         <label>Shipment status<select value={state} onChange={(event) => setState(event.target.value as Shipment["state"])}>
           {Object.entries(shipmentStates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <div><label>ATA<input type="date" required={isDischarged(state)}
+        <div className="shipment-date-with-action"><label>ATA<input type="date" required={isDischarged(state)}
           value={fields.dischargedOn} onChange={(event) => setField("dischargedOn", event.target.value)} /></label>
           <button type="button" className="detail-button" disabled={!fields.eta} onClick={() => setField("dischargedOn", fields.eta)}>Use ETA</button></div>
         {input("eta", "Qatar ETA (Est. Arrival)", { type: "date" })}
@@ -351,25 +324,33 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
       {!fields.eta && <p className="intake-hint">Qatar ETA pending</p>}
     </fieldset>
 
-    <fieldset className="intake-section">
-      <legend>Vessel &amp; Logistics</legend>
-      <div className="intake-grid">
+    <fieldset className="intake-section" data-section="shipping">
+      <legend>Shipping</legend>
+      {scanControls("billOfLading", "B/L")}
+      <div className="intake-grid shipment-shipping-grid">
+        {input("billOfLading", "BL Number", { placeholder: "e.g. OOLU1234567" })}
+        {input("bookingReference", "Booking Ref", { placeholder: "e.g. BK123456" })}
+        {managedInput("shippingLine", "Shipping Line")}
+        {managedInput("carrier", "Freight Forwarder")}
         {input("vesselImo", "IMO Number", { placeholder: "e.g. 9309954" })}
         {input("origin", "POL (Supplier Country)", { placeholder: "e.g. CHINA" })}
         {input("destination", "Final destination in Qatar", { placeholder: "e.g. Hamad Port" })}
+        <label>Shipment mode<select value={fields.shipmentMode} onChange={(event) => setField("shipmentMode", event.target.value)}>
+          {shipmentModes.map((mode) => <option key={mode}>{mode}</option>)}
+        </select></label>
+        {fields.shipmentMode === "Container" && input("freightUnits", "Container count", { type: "number", min: "1" })}
+        {fields.shipmentMode === "Container" && <label>Container Size<select value={containerSize} onChange={(event) => setContainerSize(event.target.value)}>
+          <option value="">Select size</option><option value="20">20 FT</option><option value="40">40 FT</option>
+        </select></label>}
       </div>
+      {fields.shipmentMode === "Container" && <details className="shipment-disclosure">
+        <summary className="detail-button">Container numbers</summary>
+        <label>One container number per line<textarea rows={3} value={fields.containerNumbers} onChange={(event) => setField("containerNumbers", event.target.value)} /></label>
+      </details>}
     </fieldset>
 
-    <fieldset className="intake-section">
-      <legend>Shipping Line &amp; Freight Forwarder</legend>
-      <div className="intake-grid">
-        {managedInput("shippingLine", "Shipping Line")}
-        {managedInput("carrier", "Freight Forwarder")}
-      </div>
-    </fieldset>
-
-    <fieldset className="intake-section">
-      <legend>Invoicing &amp; Costs</legend>
+    <fieldset className="intake-section" data-section="invoicing">
+      <legend>Invoicing</legend>
       {scanControls("invoice", "invoice")}
       <datalist id="new-invoice-numbers">{choices.invoiceNumber.map((number) => <option key={number} value={number} />)}</datalist>
       {invoices.map((invoice, index) => <div className="intake-invoice" key={index}>
@@ -379,11 +360,26 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
           onClick={() => update({ ...form, invoices: invoices.filter((_, position) => position !== index) })}><Trash2 size={17} aria-hidden="true" /></button>}
       </div>)}
       <button type="button" className="detail-button intake-inline-button" onClick={() => update({ ...form, invoices: [...invoices, { invoiceNumber: "", totalUsd: "" }] })}><Plus size={16} aria-hidden="true" /> Add invoice</button>
-      <ShipmentFinanceFields value={financeFields} onChange={setFinance} />
+      <ShipmentFinanceFields section="invoice" value={financeFields} onChange={setFinance} />
+    </fieldset>
+    <fieldset className="intake-section" data-section="costs">
+      <legend>Costs</legend>
+      <ShipmentFinanceFields section="costs" value={financeFields} onChange={setFinance} />
       <EstimatedFundSummary inputs={estimate} />
     </fieldset>
 
-    <label>Notes<textarea rows={3} value={fields.notes} onChange={(event) => setField("notes", event.target.value)} /></label>
+    {fields.cargo !== "Spare Parts" && <fieldset className="intake-section" data-section="vin">
+      <legend>VIN List</legend>
+      {scanControls("vinList", "VIN list")}
+      <details className="shipment-disclosure">
+        <summary className="detail-button">VIN list</summary>
+        <label>One VIN per line<textarea rows={3} value={fields.vinNumbers} onChange={(event) => setField("vinNumbers", event.target.value)} /></label>
+      </details>
+    </fieldset>}
+    <fieldset className="intake-section" data-section="notes">
+      <legend>Notes</legend>
+      <label>Shipment notes<textarea rows={3} value={fields.notes} onChange={(event) => setField("notes", event.target.value)} /></label>
+    </fieldset>
     {error && <p className="arrival-error" role="alert">{error}</p>}
     {duplicate && <div className="arrival-error" role="alert"><p>A shipment with this bill of lading and quantity already exists.</p>
       <button type="button" className="detail-button" onClick={() => onOpenExisting(duplicate)}>Open {shipmentTitle(duplicate)}</button>
