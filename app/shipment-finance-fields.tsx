@@ -1,3 +1,4 @@
+import { ShipmentAmountInput } from "./shipment-amount-input";
 import { currencies, incoterms, type ShipmentFinance } from "./shipment-finance";
 
 export const defaultFinance: ShipmentFinance = { currency: "USD", exchangeRate: 3.64, incoterm: "", freight: null, invoices: [] };
@@ -7,8 +8,8 @@ export function ShipmentFinanceFields({ value, onChange, section }: {
   value: ShipmentFinance; onChange: (value: ShipmentFinance) => void;
 }) {
   function amount(key: "freight" | "qTerminalsOverride" | "doCharges" | "cciaCharges" | "additionalCharges" | "actualExpenses", label: string) {
-    return <label>{label}<input type="number" min="0" step=".01" value={value[key] ?? ""}
-      onChange={(event) => onChange({ ...value, [key]: event.target.value === "" ? null : Number(event.target.value) })} /></label>;
+    return <label>{label}<ShipmentAmountInput value={value[key] ?? null}
+      onValueChange={(amount) => onChange({ ...value, [key]: amount === "" ? null : Number(amount) })} /></label>;
   }
   if (section === "invoice") return <div className="intake-grid">
       <label>Currency<select value={value.currency} onChange={(event) => {

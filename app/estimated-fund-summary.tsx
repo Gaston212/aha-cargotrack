@@ -1,5 +1,6 @@
 import { calculateEstimatedFund, type EstimatedFundInputs } from "./estimated-fund";
 
+import { formatShipmentAmount } from "./shipment-amount-input";
 import { calculateRegisterFinance, shipmentFinance } from "./shipment-finance";
 const qar = new Intl.NumberFormat("en-QA", { style: "currency", currency: "QAR" });
 
@@ -8,7 +9,7 @@ export function EstimatedFundSummary({ inputs }: { inputs: EstimatedFundInputs }
   const { invoiceTotal } = calculateRegisterFinance(inputs);
   const { currency } = shipmentFinance(inputs);
   return <section className="fund-estimate" aria-label="Estimated Fund">
-    <p className="invoice-sum">Total invoice value · <strong>{invoiceTotal == null ? "—" : `${invoiceTotal.toLocaleString("en-QA")} ${currency}`}</strong></p>
+    <p className="invoice-sum">Total invoice value · <strong>{invoiceTotal == null ? "—" : `${formatShipmentAmount(invoiceTotal)} ${currency}`}</strong></p>
     <dl className="fund-totals">
       <div><dt>Total QAR CIF</dt><dd>{result ? qar.format(result.cif) : "—"}</dd></div>
       <div><dt>Customs Duty (5%)</dt><dd>{result ? qar.format(result.duty) : "—"}</dd></div>

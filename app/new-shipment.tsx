@@ -5,6 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { IntermediatePortsFields, readIntermediatePorts } from "./intermediate-ports";
 import { ShipmentScanButtons } from "./shipment-scan-buttons";
 import { defaultFinance, ShipmentFinanceFields } from "./shipment-finance-fields";
+import { ShipmentAmountInput } from "./shipment-amount-input";
 import { EstimatedFundSummary } from "./estimated-fund-summary";
 import { readShipmentDocument, type DocumentFields, type ShipmentDocumentType } from "./shipment-document-reader";
 import { isDischarged, modelSuggestions, shipmentChoices, shipmentModes, shipmentStates, shipmentTitle, supplierCountry, type Shipment, type ShipmentSnapshot } from "./shipments";
@@ -355,7 +356,7 @@ export function NewShipment({ shipments, onSave, onCancel, onOpenExisting }: {
       <datalist id="new-invoice-numbers">{choices.invoiceNumber.map((number) => <option key={number} value={number} />)}</datalist>
       {invoices.map((invoice, index) => <div className="intake-invoice" key={index}>
         <label>Invoice number<input list="new-invoice-numbers" value={invoice.invoiceNumber} onChange={(event) => setInvoice(index, { invoiceNumber: event.target.value })} /></label>
-        <label>Invoice amount ({finance.currency})<input type="number" step=".01" min=".01" value={invoice.totalUsd} onChange={(event) => setInvoice(index, { totalUsd: event.target.value })} /></label>
+        <label>Invoice amount ({finance.currency})<ShipmentAmountInput minimum={0.01} value={invoice.totalUsd} onValueChange={(amount) => setInvoice(index, { totalUsd: amount })} /></label>
         {invoices.length > 1 && <button type="button" className="icon-button" aria-label={`Remove invoice ${index + 1}`}
           onClick={() => update({ ...form, invoices: invoices.filter((_, position) => position !== index) })}><Trash2 size={17} aria-hidden="true" /></button>}
       </div>)}

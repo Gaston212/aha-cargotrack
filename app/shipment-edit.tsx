@@ -7,6 +7,7 @@ import { readShipmentDocument, type ShipmentDocumentType } from "./shipment-docu
 import { ShipmentScanButtons } from "./shipment-scan-buttons";
 import { shipmentFinance } from "./shipment-finance";
 import { ShipmentFinanceFields } from "./shipment-finance-fields";
+import { ShipmentAmountInput } from "./shipment-amount-input";
 import { EstimatedFundSummary } from "./estimated-fund-summary";
 import { readArrivalPlan, ShipmentArrivalFields } from "./shipment-arrival";
 import { AdditionalVehicleModels, readVehicleModels } from "./vehicle-models";
@@ -328,8 +329,8 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
           <label>Invoice number<input list="edit-invoiceNumber" value={item.number} onChange={(event) => {
             setInvoiceItems(invoiceItems.map((invoice, position) => position === index ? { ...invoice, number: event.target.value } : invoice));
           }} /></label>
-          <label>Invoice amount ({financeFields.currency})<input type="number" step=".01" min=".01" value={item.amount} onChange={(event) => {
-            setInvoiceItems(invoiceItems.map((invoice, position) => position === index ? { ...invoice, amount: event.target.value } : invoice));
+          <label>Invoice amount ({financeFields.currency})<ShipmentAmountInput minimum={0.01} value={item.amount} onValueChange={(amount) => {
+            setInvoiceItems(invoiceItems.map((invoice, position) => position === index ? { ...invoice, amount } : invoice));
           }} /></label>
           {index > 0 && <button type="button" className="detail-button" onClick={() =>
             setInvoiceItems(invoiceItems.filter((_, position) => position !== index))}>Remove</button>}
