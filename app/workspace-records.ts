@@ -3,6 +3,9 @@ export type RecordName = "inputs" | "cheques";
 export type InputKind = "Brand" | "Carrier" | "Shipping Line";
 export type ManagedInput = { kind: InputKind; value: string };
 
+export type VehicleClass = "HCV" | "LCV";
+export type VehicleClassAssignment = { kind: "Vehicle Class"; key: string; value: VehicleClass };
+
 export type ChequeDetails = {
   number: string;
   shippingLine: string;
@@ -18,7 +21,7 @@ export type ChequeRecord = ChequeDetails & { id: string; history: ChequeDetails[
 export type WorkspaceRecord = {
   name: RecordName;
   revision: number;
-  snapshot: ManagedInput[] | ChequeRecord[];
+  snapshot: (ManagedInput | VehicleClassAssignment)[] | ChequeRecord[];
 };
 
 export type WorkspaceRecords = {

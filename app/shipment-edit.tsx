@@ -9,9 +9,11 @@ import { shipmentFinance } from "./shipment-finance";
 import { ShipmentFinanceFields } from "./shipment-finance-fields";
 import { ShipmentAmountInput } from "./shipment-amount-input";
 import { EstimatedFundSummary } from "./estimated-fund-summary";
-import { readArrivalPlan, ShipmentArrivalFields } from "./shipment-arrival";
+import { readArrivalPlan } from "./shipment-arrival";
+import { IntermediatePortsFields } from "./intermediate-ports";
+import { ShipmentSectionsNav } from "./shipment-sections-nav";
 import { AdditionalVehicleModels, readVehicleModels } from "./vehicle-models";
-import { clearanceImpliesCanReceived, clearanceStates, isDelivered, isDischarged, shipmentCanReceived, shipmentClearance, shipmentModes, shipmentStates, supplierCountry, type Shipment, shipmentChoices } from "./shipments";
+import { clearanceImpliesCanReceived, clearanceStates, isDelivered, isDischarged, shipmentCanReceived, shipmentClearance, shipmentModes, shipmentIntermediatePorts, shipmentStates, supplierCountry, type Shipment, shipmentChoices } from "./shipments";
 
 type EditProps = {
   shipment: Shipment;
@@ -215,7 +217,12 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
       {Object.entries(choices).map(([key, values]) => <datalist key={key} id={`edit-${key}`}>
         {values.map((value) => <option key={value} value={value} />)}
       </datalist>)}
-      <fieldset className="intake-section" data-section="shipment">
+      <ShipmentSectionsNav sections={[
+        ["shipment", "Shipment"], ["arrival", "Arrival & Status"], ["shipping", "Shipping"],
+        ["invoicing", "Invoicing"], ["costs", "Costs"], ...(cargo === "Vehicles" ? [["vin", "VINs"]] as const : []),
+        ["notes", "Notes"],
+      ]} />
+      <fieldset className="intake-section" tabIndex={-1} data-section="shipment">
         <legend>Shipment Details</legend>
         <div className="intake-grid">
           <label>Brand<input list="edit-brand" name="brand" value={brand} onChange={(event) => {
@@ -223,8 +230,6 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
             setBrand(value);
             setScannedFields((current) => ({ ...current, origin: supplierCountry(value, shipments) }));
           }} /></label>
-          {cargo === "Vehicles" && <label>Model 1 quantity<input type="number" min="1" step="1" value={primaryQuantity} onChange={(event) => setPrimaryQuantity(event.target.value)} /></label>}
-          {cargo === "Vehicles" && <label>Model 1<input list="edit-model" value={model} onChange={(event) => setModel(event.target.value)} /></label>}
           <label>Product Type
             <select value={cargo} onChange={(event) => setEstimateField("cargo", event.target.value)}>
               <option>Vehicles</option>
@@ -235,25 +240,19 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
             <input type="number" min="1" step="1" value={cargoQuantity}
               onChange={(event) => setEstimateField("cargoQuantity", event.target.value)} />
           </label>
-          {cargo === "Vehicles" && <div className="full-field"><AdditionalVehicleModels list="edit-model" entries={models} onChange={setModels} /></div>}
         </div>
+        {cargo === "Vehicles" && <div className="shipment-model-block">
+          <div className="shipment-model-row">
+            <label>Model 1<input list="edit-model" value={model} onChange={(event) => setModel(event.target.value)} /></label>
+            <label>Model 1 quantity<input type="number" min="1" step="1" value={primaryQuantity} onChange={(event) => setPrimaryQuantity(event.target.value)} /></label>
+          </div>
+          <AdditionalVehicleModels list="edit-model" entries={models} onChange={setModels} />
+        </div>}
       </fieldset>
-      <fieldset className="intake-section intake-status-section" data-section="arrival">
+      <fieldset className="intake-section intake-status-section" tabIndex={-1} data-section="arrival">
         <legend>Arrival &amp; Status</legend>
         <div className="intake-grid">
-          <ShipmentArrivalFields shipment={shipment} />
-          <label>Shipment status
-            <select value={state} onChange={(event) => {
-              const next = event.target.value as Shipment["state"];
-              setState(next);
-              if (!isDischarged(next)) {
-                setDischargedOn("");
-                setClearance("pending");
-              }
-            }}>
-              {Object.entries(shipmentStates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
+          <label>Qatar ETA<input type="date" name="eta" defaultValue={shipment.eta} /></label>
           <div className="shipment-date-with-action"><label>ATA
             <input type="date" value={dischargedOn} required={isDischarged(state) && (!isDischarged(shipment.state) || Boolean(shipment.dischargedOn))} onChange={(event) => {
               const next = event.target.value;
@@ -266,6 +265,18 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
             const eta = String(new FormData(event.currentTarget.form!).get("eta") ?? "");
             if (eta) { setDischargedOn(eta); if (!isDischarged(state)) setState("port"); }
           }}>Use ETA</button></div>
+          <label>Shipment status
+            <select value={state} onChange={(event) => {
+              const next = event.target.value as Shipment["state"];
+              setState(next);
+              if (!isDischarged(next)) {
+                setDischargedOn("");
+                setClearance("pending");
+              }
+            }}>
+              {Object.entries(shipmentStates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
           {showClearance && (
             <label>Clearance status
               <select value={isDelivered(state) ? "cleared" : clearance} disabled={isDelivered(state)}
@@ -284,8 +295,10 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
             <input type="date" name="closedOn" defaultValue={shipment.closedOn} max={qatarCalendarDay()} />
           </label>}
         </div>
+        {!isDischarged(shipment.state) && !shipment.arrivedOn &&
+          <IntermediatePortsFields initial={shipmentIntermediatePorts(shipment)} />}
       </fieldset>
-      <fieldset className="intake-section" data-section="shipping">
+      <fieldset className="intake-section" tabIndex={-1} data-section="shipping">
         <legend>Shipping</legend>
         {scanSection("billOfLading", "B/L")}
         <div className="intake-grid shipment-shipping-grid">
@@ -322,10 +335,10 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
       </fieldset>
       <ShipmentDocumentFields shipment={shipment} canReceived={canReceived} autoCanReceived={autoCanReceived}
         onCanChange={setCanReceived} />
-      <fieldset className="intake-section" data-section="invoicing">
+      <fieldset className="intake-section" tabIndex={-1} data-section="invoicing">
         <legend>Invoicing</legend>
         {scanSection("invoice", "invoice")}
-        {invoiceItems.map((item, index) => <div className="intake-invoice" key={index}>
+        {invoiceItems.map((item, index) => <div className="intake-invoice shipment-invoice-row" key={index}>
           <label>Invoice number<input list="edit-invoiceNumber" value={item.number} onChange={(event) => {
             setInvoiceItems(invoiceItems.map((invoice, position) => position === index ? { ...invoice, number: event.target.value } : invoice));
           }} /></label>
@@ -335,17 +348,17 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
           {index > 0 && <button type="button" className="detail-button" onClick={() =>
             setInvoiceItems(invoiceItems.filter((_, position) => position !== index))}>Remove</button>}
         </div>)}
-        <button type="button" className="detail-button" onClick={() => setInvoiceItems([
+        <button type="button" className="detail-button intake-inline-button" onClick={() => setInvoiceItems([
           ...invoiceItems, { number: "", amount: "" },
         ])}>Add invoice</button>
         <ShipmentFinanceFields section="invoice" value={financeFields} onChange={setFinance} />
       </fieldset>
-      <fieldset className="intake-section" data-section="costs">
+      <fieldset className="intake-section" tabIndex={-1} data-section="costs">
         <legend>Costs</legend>
         <ShipmentFinanceFields section="costs" value={financeFields} onChange={setFinance} />
         <EstimatedFundSummary inputs={estimate} />
       </fieldset>
-      {cargo === "Vehicles" && <fieldset className="intake-section" data-section="vin">
+      {cargo === "Vehicles" && <fieldset className="intake-section" tabIndex={-1} data-section="vin">
         <legend>VIN List</legend>
         {scanSection("vinList", "VIN list")}
         <details className="shipment-disclosure">
@@ -353,7 +366,7 @@ export function ShipmentEdit({ shipment, shipments, onSave, onCancel }: EditProp
           <label>One VIN per line<textarea rows={3} {...scannedInput("vinNumbers")} /></label>
         </details>
       </fieldset>}
-      <fieldset className="intake-section" data-section="notes">
+      <fieldset className="intake-section" tabIndex={-1} data-section="notes">
         <legend>Notes</legend>
         <label>Shipment notes<textarea rows={3} name="notes" defaultValue={shipment.notes} /></label>
       </fieldset>

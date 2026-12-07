@@ -8,6 +8,7 @@ import { arrivalStopDetails, qatarCalendarDay } from "./arrival-review";
 import { NeedsAttention } from "./needs-attention";
 import { NewShipment } from "./new-shipment";
 import { calculateRegisterFinance, shipmentFinance } from "./shipment-finance";
+import { ShipmentSectionsNav } from "./shipment-sections-nav";
 import { ReceivedVehicles } from "./received-vehicles";
 import { ShipmentAnalytics } from "./shipment-analytics";
 import { trackingPortal, TrackingPortals } from "./tracking-portals";
@@ -414,7 +415,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
             })}
             {!visibleShipments.length && <div className="shiptrack-empty"><Search size={32} aria-hidden="true" /><p>No shipments match your search.</p></div>}
           </section>
-        </> : page === "vehicles" ? <ReceivedVehicles shipments={shipments} onView={openShipment} />
+        </> : page === "vehicles" ? <ReceivedVehicles shipments={shipments} onView={openShipment} source={database} canEdit={canEdit} />
           : page === "tracking" ? <TrackingPortals />
             : page === "cheques" ? <ChequeTracking source={database} canEdit={canEdit} today={today} />
               : page === "analytics" ? <ShipmentAnalytics shipments={shipments} onView={openShipment} />
@@ -450,7 +451,12 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
         </>}
         {selectedShipment && <>
           <div className="detail-head">
-            <h2 id="detail-title">{dialogTitle ? `${dialogTitle} · ${shipmentTitle(selectedShipment)}` : "Shipment Details"}</h2>
+            <div className="shipment-dialog-heading">
+              <h2 id="detail-title">{dialogTitle || "Shipment Details"}</h2>
+              {(dialogPage === "edit" || dialogPage === "details") && <p>
+                <bdi>{selectedShipment.masterId || selectedShipment.reference}</bdi>{selectedShipment.brand ? ` · ${selectedShipment.brand}` : ""}
+              </p>}
+            </div>
             <button type="button" className="icon-button" aria-label="Close details" disabled={saving}
               onClick={() => dialogRef.current?.close()}><X size={22} aria-hidden="true" /></button>
           </div>
@@ -491,21 +497,31 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
               {shipmentImportMissing(selectedShipment).length > 0 && <p className="arrival-error">
                 Missing shipment information · {shipmentImportMissing(selectedShipment).join(", ")}
               </p>}
-              <div className="detail-grid">
-                <section className="shipment-detail-section">
+              <ShipmentSectionsNav sections={[
+                ["shipment", "Shipment"], ["shipping", "Shipping"], ["arrival", "Arrival & Status"], ["invoicing", "Invoicing"],
+                ["costs", "Costs"], ...(selectedShipment.cargo === "Vehicles" ? [["vin", "VINs"]] as const : []),
+                ...(selectedShipment.notes ? [["notes", "Notes"]] as const : []),
+              ]} />
+              <div className="detail-grid shipment-readout">
+                <section className="shipment-detail-section" data-section="shipment" tabIndex={-1}>
                   <h3>Shipment Details</h3>
                   <dl>
                 <div><dt>Cargo</dt><dd>{selectedShipment.cargo}</dd></div>
                 {selectedShipment.brand && <div><dt>Brand</dt><dd>{selectedShipment.brand}</dd></div>}
-                {!!selectedShipment.vehicleModels?.length && <div><dt>Vehicle models</dt>
-                  <dd>{selectedShipment.vehicleModels.map((entry) => `${entry.model} (${entry.quantity})`).join(", ")}</dd></div>}
+
                 {!selectedShipment.vehicleModels?.length && selectedShipment.model && <div><dt>Model</dt><dd>{selectedShipment.model}</dd></div>}
                 {selectedShipment.cargoQuantity != null && (
                   <div><dt>{selectedShipment.cargo === "Spare Parts" ? "Package count (PKG)" : "Vehicle quantity"}</dt><dd>{selectedShipment.cargoQuantity}</dd></div>
                 )}
                   </dl>
+                  {!!selectedShipment.vehicleModels?.length && <table className="shipment-model-table">
+                    <thead><tr><th scope="col">Vehicle model</th><th scope="col">Quantity</th></tr></thead>
+                    <tbody>{selectedShipment.vehicleModels.map(({ model, quantity }) => <tr key={model}>
+                      <th scope="row">{model}</th><td>{quantity.toLocaleString("en-QA")}</td>
+                    </tr>)}</tbody>
+                  </table>}
                 </section>
-                <section className="shipment-detail-section">
+                <section className="shipment-detail-section" data-section="shipping" tabIndex={-1}>
                   <h3>Shipping</h3>
                   <dl>
                 <div><dt>Shipment mode</dt><dd>{selectedShipment.shipmentMode ?? "Container"}</dd></div>
@@ -534,7 +550,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                     <ul className="shipment-id-list">{selectedShipment.containerNumbers.map((number) => <li key={number}>{number}</li>)}</ul>
                   </details>}
                 </section>
-                <section className="shipment-detail-section">
+                <section className="shipment-detail-section" data-section="arrival" tabIndex={-1}>
                   <h3>Arrival &amp; Status</h3>
                   <dl>
                 <div><dt>Qatar ETA</dt><dd>{selectedShipment.eta ? formatShipmentDate(selectedShipment.eta) : "Pending"}</dd></div>
@@ -542,7 +558,7 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                 {selectedClearance && <div><dt>Clearance</dt><dd>{clearanceStates[selectedClearance]}</dd></div>}
                   </dl>
                 </section>
-                <section className="shipment-detail-section">
+                <section className="shipment-detail-section" data-section="invoicing" tabIndex={-1}>
                   <h3>Invoicing</h3>
                   <dl>
                 {shipmentFinance(selectedShipment).invoices.map((invoice, index) => <div key={index}>
@@ -555,19 +571,19 @@ export function ShipmentBoard({ database }: { database?: DatabaseWorkspace }) {
                 )}
                   </dl>
                 </section>
-                <section className="shipment-detail-section details-wide">
+                <section className="shipment-detail-section details-wide" data-section="costs" tabIndex={-1}>
                   <h3>Costs</h3>
                   {selectedShipment.finance?.actualExpenses != null && <dl><div><dt>Actual Local Expenses</dt><dd>{selectedShipment.finance.actualExpenses.toLocaleString("en-QA")} QAR</dd></div></dl>}
                   <EstimatedFundSummary inputs={selectedShipment} />
                 </section>
-                {selectedShipment.cargo === "Vehicles" && <section className="shipment-detail-section">
+                {selectedShipment.cargo === "Vehicles" && <section className="shipment-detail-section" data-section="vin" tabIndex={-1}>
                   <h3>VIN List</h3>
                   {selectedShipment.vinNumbers?.length ? <details className="shipment-disclosure">
                     <summary className="detail-button">Show VINs ({selectedShipment.vinNumbers.length})</summary>
                     <ul className="shipment-id-list">{selectedShipment.vinNumbers.map((vin) => <li key={vin}>{vin}</li>)}</ul>
                   </details> : <p>No VINs recorded.</p>}
                 </section>}
-                {selectedShipment.notes && <section className="shipment-detail-section">
+                {selectedShipment.notes && <section className="shipment-detail-section" data-section="notes" tabIndex={-1}>
                   <h3>Notes</h3><p className="shipment-notes">{selectedShipment.notes}</p>
                 </section>}
               </div>
